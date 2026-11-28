@@ -41,7 +41,7 @@ public class SpaceportServer {
         this.connections = new ArrayList<>();
         this.transportService = new TransportService();
         this.cargoService = new CargoService(transportService);
-        this.dockingService = new DockingService();
+        this.dockingService = new DockingService(transportService);
         this.maintenanceService = new MaintenanceService();
 
         this.notificationService = new NotificationService(this);
