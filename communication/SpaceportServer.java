@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import infrastructure.DepartureScheduler;
 import model.Administrator;
 import model.Notification;
 import model.RequestType;
@@ -32,6 +34,7 @@ public class SpaceportServer {
     private final TransportService transportService;
     private final NotificationService notificationService;
     private final EventManager eventManager;
+    private final DepartureScheduler departureScheduler;
 
     private final List<ConnectionHandler> connections;
     
@@ -47,6 +50,8 @@ public class SpaceportServer {
         this.notificationService = new NotificationService(this);
         // need to implement event logger but leaving as null parameter for now
         this.eventManager = new EventManager(null, notificationService);
+
+        this.departureScheduler = new DepartureScheduler(transportService, dockingService, eventManager, 1000);
 
         this.running = false;
     }
@@ -66,6 +71,7 @@ public class SpaceportServer {
         threadPool = Executors.newFixedThreadPool(maxClientThreads);
         System.out.println("Spaceport Server started on port : " + port);
         running = true;
+        departureScheduler.start();
         acceptConnections();
     }
 
@@ -77,6 +83,7 @@ public class SpaceportServer {
         } catch (IOException e) {
             System.out.println("Error closing server socket");
         }
+        departureScheduler.stop();
 
         notificationService.shutdown();
      

@@ -1,26 +1,64 @@
 package infrastructure;
 
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.List;
 
+import model.Transport;
 import service.DockingService;
+import service.EventManager;
 import service.TransportService;
 
-public class DepartureScheduler {
+public class DepartureScheduler implements Runnable {
 
-    private DockingService dockingService;
-    private TransportService transportService;
-    private ScheduledExecutorService scheduler;
+    private final TransportService transportService;
+    private final DockingService dockingService;
+    private final EventManager eventManager;
+    private final long pollingIntervalMillis;
 
-    public void start() {
-        // start scheduler
+    private volatile boolean running = false;
+    private Thread thread;
+
+    public DepartureScheduler(TransportService transportService, DockingService dockingService, EventManager eventmanager, long pollingIntervalMillis) {
+        this.transportService = transportService;
+        this.dockingService = dockingService;
+        this.eventManager = eventmanager;
+        this.pollingIntervalMillis = pollingIntervalMillis;
     }
 
-    public void stop() {
-        // stop scheduler
+    public synchronized void start() {
+        if (running) {
+            return;
+        }
+        running = true;
+        thread = new Thread(this, "DepartureScheduler");
+        thread.start();
+    }
+
+    public synchronized void stop() {
+        running = false;
+        if (thread != null) {
+            thread.interrupt();
+        }
+    }
+
+    @Override
+    public void run() {
+        while (running && !Thread.currentThread().isInterrupted()) {
+            checkScheduledDepartures();
+            try {
+                Thread.sleep(pollingIntervalMillis);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
     }
 
     public void checkScheduledDepartures() {
-        // check transports ready for departure
+        List<Transport> readyToDepart = transportService.getReadyTransports();
+        for (Transport transport : readyToDepart) {
+            if (dockingService.processDeparture(transport)) {
+                // TODO: notify success
+            }
+        }
     }
 
 }
