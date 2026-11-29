@@ -5,13 +5,17 @@ import communication.Response;
 import model.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import testResources.utils.ConcurrentTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+
 
 class TransportServiceTest {
 
@@ -171,19 +175,73 @@ class TransportServiceTest {
      */
     @Test
     void concurrentAddsWithSameIdOnlyOneSucceeds() throws InterruptedException {
-        boolean[] results = ConcurrentTestUtils.runConcurrently(50,
+        boolean[] results = runConcurrently(50,
                 i -> service.addTransport(new Transport("T1", tomorrow, 100)));
 
-        assertEquals(1, ConcurrentTestUtils.countSuccesses(results), "Exactly one add should win the duplicate-ID race");
+        assertEquals(1, countSuccesses(results), "Exactly one add should win the duplicate-ID race");
         assertEquals(1, service.getTransports().size());
     }
 
     @Test
     void concurrentAddsWithDifferentIdsAllSucceed() throws InterruptedException {
-        boolean[] results = ConcurrentTestUtils.runConcurrently(100,
+        boolean[] results = runConcurrently(100,
                 i -> service.addTransport(new Transport("T" + i, tomorrow, 100)));
 
-        assertEquals(100, ConcurrentTestUtils.countSuccesses(results));
+        assertEquals(100, countSuccesses(results));
         assertEquals(100, service.getTransports().size());
+    }
+
+    /**
+     * Helper methods for the concurrency tests.
+     */
+    private interface Task {
+        boolean run(int threadNumber);
+    }
+
+    private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch start = new CountDownLatch(1);
+
+        boolean[] results = new boolean[threadCount];
+        Throwable[] errors = new Throwable[threadCount];
+
+        for (int i = 0; i < threadCount; i++) {
+            int threadNumber = i;
+            executor.execute(() -> {
+                ready.countDown();
+                try {
+                    start.await();
+                    results[threadNumber] = task.run(threadNumber);
+                } catch (Throwable t) {
+                    errors[threadNumber] = t;
+                }
+            });
+        }
+
+        ready.await();       // every thread is created and waiting
+        start.countDown();   // release them all at once
+        executor.shutdown();
+
+        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
+            executor.shutdownNow();
+            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        }
+        for (Throwable error : errors) {
+            if (error != null) {
+                fail("A thread threw an exception: " + error);
+            }
+        }
+        return results;
+    }
+
+    private int countSuccesses(boolean[] results) {
+        int count = 0;
+        for (boolean result : results) {
+            if (result) {
+                count++;
+            }
+        }
+        return count;
     }
 }

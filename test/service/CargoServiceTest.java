@@ -5,12 +5,16 @@ import communication.Response;
 import model.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import testResources.utils.ConcurrentTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+
 
 class CargoServiceTest {
 
@@ -230,9 +234,9 @@ class CargoServiceTest {
     void concurrentLoadsNeverExceedCapacity() throws InterruptedException {
         Transport transport = dockedTransport("T1", 100, 0);
 
-        boolean[] results = ConcurrentTestUtils.runConcurrently(200, i -> cargoService.loadCargo(transport, 1));
+        boolean[] results = runConcurrently(200, i -> cargoService.loadCargo(transport, 1));
 
-        assertEquals(100, ConcurrentTestUtils.countSuccesses(results), "Exactly 100 single-unit loads fit");
+        assertEquals(100, countSuccesses(results), "Exactly 100 single-unit loads fit");
         assertEquals(100, transport.getCurrentCargo());
     }
 
@@ -240,9 +244,9 @@ class CargoServiceTest {
     void concurrentUnloadsNeverGoBelowZero() throws InterruptedException {
         Transport transport = dockedTransport("T1", 100, 100);
 
-        boolean[] results = ConcurrentTestUtils.runConcurrently(200, i -> cargoService.unloadCargo(transport, 1));
+        boolean[] results = runConcurrently(200, i -> cargoService.unloadCargo(transport, 1));
 
-        assertEquals(100, ConcurrentTestUtils.countSuccesses(results), "Exactly 100 single-unit unloads are possible");
+        assertEquals(100, countSuccesses(results), "Exactly 100 single-unit unloads are possible");
         assertEquals(0, transport.getCurrentCargo());
     }
 
@@ -250,7 +254,7 @@ class CargoServiceTest {
     void concurrentLoadsAndUnloadsKeepCargoConsistent() throws InterruptedException {
         Transport transport = dockedTransport("T1", 100, 50);
 
-        boolean[] results = ConcurrentTestUtils.runConcurrently(400, i ->
+        boolean[] results = runConcurrently(400, i ->
                 i % 2 == 0 ? cargoService.loadCargo(transport, 1) : cargoService.unloadCargo(transport, 1));
 
         int loaded = 0;
@@ -274,7 +278,7 @@ class CargoServiceTest {
         Transport transport1 = dockedTransport("T1", 100, 50);
         Transport transport2 = dockedTransport("T2", 100, 50);
 
-        ConcurrentTestUtils.runConcurrently(400, i -> {
+        runConcurrently(400, i -> {
             int amount = 1 + (i % 10);
             if (i % 2 == 0) {
                 return cargoService.transferCargo(transport1, transport2, amount);
@@ -292,7 +296,7 @@ class CargoServiceTest {
         Transport source = dockedTransport("T1", 100, 100);
         Transport destination = dockedTransport("T2", 100, 0);
 
-        boolean[] results = ConcurrentTestUtils.runConcurrently(300, i ->
+        boolean[] results = runConcurrently(300, i ->
                 i % 2 == 0 ? cargoService.transferCargo(source, destination, 1)
                         : cargoService.loadCargo(destination, 1));
 
@@ -306,5 +310,59 @@ class CargoServiceTest {
         assertTrue(destination.getCurrentCargo() <= 100, "Destination must never exceed capacity");
         assertEquals(100 + loaded, source.getCurrentCargo() + destination.getCurrentCargo(),
                 "Total cargo must equal the starting cargo plus what was loaded");
+    }
+
+    /**
+     * Helper methods for the concurrency tests.
+     */
+    private interface Task {
+        boolean run(int threadNumber);
+    }
+
+    private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch start = new CountDownLatch(1);
+
+        boolean[] results = new boolean[threadCount];
+        Throwable[] errors = new Throwable[threadCount];
+
+        for (int i = 0; i < threadCount; i++) {
+            int threadNumber = i;
+            executor.execute(() -> {
+                ready.countDown();
+                try {
+                    start.await();
+                    results[threadNumber] = task.run(threadNumber);
+                } catch (Throwable t) {
+                    errors[threadNumber] = t;
+                }
+            });
+        }
+
+        ready.await();
+        start.countDown();
+        executor.shutdown();
+
+        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
+            executor.shutdownNow();
+            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        }
+        for (Throwable error : errors) {
+            if (error != null) {
+                fail("A thread threw an exception: " + error);
+            }
+        }
+        return results;
+    }
+
+    private int countSuccesses(boolean[] results) {
+        int count = 0;
+        for (boolean result : results) {
+            if (result) {
+                count++;
+            }
+        }
+        return count;
     }
 }
