@@ -1,160 +1,196 @@
 package service;
 
-import java.util.List;
-import java.util.ArrayList;
 import communication.Request;
 import communication.Response;
-import model.MaintenanceTeam;
-import model.Transport;
-import model.MaintenanceTeamStatus;
-import model.TransportState;
+import model.*;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 public class MaintenanceService implements Service {
 
-    @Override
-    public Response handleRequest(Request request) {
-        //process maintenance requests from clients
-        throw new UnsupportedOperationException("Maintenance request handling not yet implemented");
-    }
-
+    private final TransportService transportService;
     private final List<MaintenanceTeam> teams = new ArrayList<>();
 
-    public synchronized Boolean assignTeam(Transport transport, MaintenanceTeam team) {
-        // validate assignment
-        if (!validateAssignment(transport, team)) {
+    public MaintenanceService(TransportService transportService) {
+        this.transportService = transportService;
+    }
+
+    @Override
+    public Response handleRequest(Request request) {
+        Map<String, Object> params = request.getParameters();
+
+        return switch (request.getEventType()) {
+            case MAINTENANCE_ASSIGNED -> handleAssignTeam(params);
+            case MAINTENANCE_COMPLETED -> handleCompleteMaintenance(params);
+            case MAINTENANCE_DECOMMISSIONED -> {
+                if (!(request.getUser() instanceof Administrator)) {
+                    yield new Response(false, "Unauthorised operation: only administrators can decommission teams.", null);
+                }
+                yield handleDecommissionTeam(params);
+            }
+            default -> new Response(false, "MaintenanceService cannot handle " + request.getEventType() + ".", null);
+        };
+    }
+
+    public boolean registerTeam(String teamID) {
+        String id = readId(teamID);
+        if (id == null) {
             return false;
         }
 
-        //link team and transport
-        transport.setMaintenanceTeam(team);
-        team.setAssignedTransport(transport);
-
-        //update statuses
-        transport.setState(TransportState.SERVICING);
-        team.setStatus(MaintenanceTeamStatus.BUSY);
-
+        synchronized (teams) {
+            if (getTeam(id) != null) {
+                return false;
+            }
+            teams.add(new MaintenanceTeam(id));
+        }
         return true;
     }
 
-    public synchronized Boolean completeMaintenance(Transport transport) {
-        // check transport exists and is being serviced
-        if (transport == null || transport.getState() != TransportState.SERVICING) {
+    public MaintenanceTeam getTeam(String teamID) {
+        String id = readId(teamID);
+        if (id == null) {
+            return null;
+        }
+
+        synchronized (teams) {
+            for (MaintenanceTeam team : teams) {
+                if (team.getTeamID().equalsIgnoreCase(id)) {
+                    return team;
+                }
+            }
+        }
+        return null;
+    }
+
+    public List<MaintenanceTeam> getTeams() {
+        synchronized (teams) {
+            return new ArrayList<>(teams);
+        }
+    }
+
+    public boolean assignTeam(Transport transport, MaintenanceTeam team) {
+        if (transport == null || team == null) {
             return false;
         }
 
-        //get assigned team
-        MaintenanceTeam team = transport.getMaintenanceTeam();
+        synchronized (transport) {
+            synchronized (team) {
+                if (!validateAssignment(transport, team)) {
+                    return false;
+                }
+                transport.setMaintenanceTeam(team);
+                team.setAssignedTransport(transport);
+                transport.setState(TransportState.SERVICING);
+                team.setStatus(MaintenanceTeamStatus.BUSY);
+            }
+        }
+        return true;
+    }
 
-        //check team exists
+    public boolean validateAssignment(Transport transport, MaintenanceTeam team) {
+        if (transport == null || team == null) {
+            return false;
+        }
+        if (transport.getState() != TransportState.DOCKED || transport.getMaintenanceTeam() != null) {
+            return false;
+        }
+        return team.getStatus() == MaintenanceTeamStatus.AVAILABLE && team.getAssignedTransport() == null;
+    }
+
+    public boolean completeMaintenance(Transport transport) {
+        if (transport == null) {
+            return false;
+        }
+
+        synchronized (transport) {
+            MaintenanceTeam team = transport.getMaintenanceTeam();
+            if (team == null) {
+                return false;
+            }
+            synchronized (team) {
+                if (!validateCompletion(transport, team)) {
+                    return false;
+                }
+                transport.setMaintenanceTeam(null);
+                team.setAssignedTransport(null);
+                transport.setState(TransportState.READY);
+                team.setStatus(MaintenanceTeamStatus.AVAILABLE);
+            }
+        }
+        return true;
+    }
+
+    public boolean validateCompletion(Transport transport, MaintenanceTeam team) {
+        if (transport == null || team == null) {
+            return false;
+        }
+        if (transport.getState() != TransportState.SERVICING || transport.getMaintenanceTeam() != team) {
+            return false;
+        }
+        return team.getAssignedTransport() == transport && team.getStatus() == MaintenanceTeamStatus.BUSY;
+    }
+
+    public boolean decommissionTeam(MaintenanceTeam team) {
         if (team == null) {
             return false;
         }
 
-        // check team's registered & assignment valid
-        if (!teams.contains(team) || team.getAssignedTransport() != transport || team.getStatus() != MaintenanceTeamStatus.BUSY) {
-            return false;
-        }
-
-        //remove assignment
-        transport.setMaintenanceTeam(null);
-        team.setAssignedTransport(null);
-
-        //update statuses
-        transport.setState(TransportState.READY);
-        team.setStatus(MaintenanceTeamStatus.AVAILABLE);
-
-        return true;
-    }
-
-    public synchronized Boolean validateAssignment(Transport transport, MaintenanceTeam team) {
-        // check transport & team exist
-        if (transport == null || team == null) {
-            return false;
-        }
-        //check team's registered
-        if (!teams.contains(team)) {
-            return false;
-        }
-
-        //check team's available
-        if (team.getStatus() != MaintenanceTeamStatus.AVAILABLE) {
-            return false;
-        }
-
-        //check if transport is docked
-        if (transport.getState() != TransportState.DOCKED) {
-            return false;
-        }
-
-        //check they aren't already assigned
-        if (transport.getMaintenanceTeam() != null || team.getAssignedTransport() != null) {
-            return false;
-        }
-        return true;
-    }
-
-    public synchronized List<MaintenanceTeam> getTeams() {
-        //return a copy of registered teams
-        return new ArrayList<>(teams);
-    }
-
-    public synchronized boolean registerTeam(String teamID) {
-        // validate teamid
-        if (teamID == null || teamID.isBlank()) {
-            return false;
-        }
-
-        //check for duplicate teamid
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
+        synchronized (team) {
+            if (team.getStatus() != MaintenanceTeamStatus.AVAILABLE || team.getAssignedTransport() != null) {
                 return false;
             }
+            team.setStatus(MaintenanceTeamStatus.INACTIVE);
         }
-
-        // register team
-        MaintenanceTeam team = new MaintenanceTeam(teamID);
-        teams.add(team);
-
         return true;
-
     }
 
-    public synchronized boolean activateTeam(String teamID) {
-        //find matching team
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
-                //only activate teams that r inactive
-                if (team.getStatus() != MaintenanceTeamStatus.INACTIVE) {
-                    return false;
-                }
-
-                team.setStatus(MaintenanceTeamStatus.AVAILABLE);
-                return true;
-
-            }
+    private Response handleAssignTeam(Map<String, Object> params) {
+        Transport transport = transportService.getTransport(readId(params.get("transportID")));
+        if (transport == null) {
+            return new Response(false, "Transport not found.", null);
         }
-
-        //team not found
-        return false;
-
+        MaintenanceTeam team = getTeam(readId(params.get("teamID")));
+        if (team == null) {
+            return new Response(false, "Maintenance team not found.", null);
+        }
+        if (assignTeam(transport, team)) {
+            return new Response(true, "Team " + team.getTeamID() + " is now servicing transport "
+                    + transport.getTransportID() + ".", null);
+        }
+        return new Response(false, "Assignment failed. The transport must be DOCKED without a team, and team "
+                + team.getTeamID() + " must be AVAILABLE.", null);
     }
 
-    public synchronized boolean deactivateTeam(String teamID) {
-        //find team
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
-
-                //deactivate available team -- assuming can only be deactivated only when available
-                if (team.getStatus() != MaintenanceTeamStatus.AVAILABLE) {
-                    return false;
-                }
-
-                team.setStatus(MaintenanceTeamStatus.INACTIVE);
-
-                return true;
-            }
+    private Response handleCompleteMaintenance(Map<String, Object> params) {
+        Transport transport = transportService.getTransport(readId(params.get("transportID")));
+        if (transport == null) {
+            return new Response(false, "Transport not found.", null);
         }
-        //team doesnt exist
-        return false;
+        if (completeMaintenance(transport)) {
+            return new Response(true, "Maintenance complete: transport " + transport.getTransportID()
+                    + " is now READY.", null);
+        }
+        return new Response(false, "Completion failed. The transport must be SERVICING with a team assigned.", null);
+    }
+
+    private Response handleDecommissionTeam(Map<String, Object> params) {
+        MaintenanceTeam team = getTeam(readId(params.get("teamID")));
+        if (team == null) {
+            return new Response(false, "Maintenance team not found.", null);
+        }
+        if (decommissionTeam(team)) {
+            return new Response(true, "Team " + team.getTeamID() + " decommissioned.", null);
+        }
+        return new Response(false, "Team " + team.getTeamID() + " can only be decommissioned when it is AVAILABLE.", null);
+    }
+
+    private String readId(Object value) {
+        if (value == null || value.toString().isBlank()) {
+            return null;
+        }
+        return value.toString().trim();
     }
 }
