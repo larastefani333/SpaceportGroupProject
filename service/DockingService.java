@@ -100,14 +100,14 @@ public class DockingService implements Service {
         return bay.getStatus() == DockingBayStatus.AVAILABLE && bay.getAssignedTransport() == null;
     }
 
-    public Boolean exchangeBay(Transport transport1, Transport transport2) {
+    public DockingBay[] exchangeBay(Transport transport1, Transport transport2) {
         if (transport1 == null || transport2 == null || transport1 == transport2) {
-            return false;
+            return null;
         }
 
         Transport firstTransport = transport1;
         Transport secondTransport = transport2;
-        if(transport2.getTransportID().compareTo(transport1.getTransportID()) < 0) {
+        if (transport2.getTransportID().compareTo(transport1.getTransportID()) < 0) {
             firstTransport = transport2;
             secondTransport = transport1;
         }
@@ -117,7 +117,7 @@ public class DockingService implements Service {
                 DockingBay bay1 = transport1.getDockingBay();
                 DockingBay bay2 = transport2.getDockingBay();
                 if (bay1 == null || bay2 == null || bay1 == bay2) {
-                    return false;
+                    return null;
                 }
 
                 DockingBay firstBay = bay1;
@@ -130,17 +130,17 @@ public class DockingService implements Service {
                 synchronized (firstBay) {
                     synchronized (secondBay) {
                         if (!validateExchange(transport1, transport2)) {
-                            return false;
+                            return null;
                         }
                         transport1.setDockingBay(bay2);
                         bay2.setAssignedTransport(transport1);
                         transport2.setDockingBay(bay1);
                         bay1.setAssignedTransport(transport2);
+                        return new DockingBay[] { bay2, bay1 };
                     }
                 }
             }
         }
-        return true;
     }
 
     public boolean validateExchange(Transport transport1, Transport transport2) {
@@ -239,10 +239,11 @@ public class DockingService implements Service {
         if (first == second) {
             return new Response(false, "The two transports must be different.", null);
         }
-        if (exchangeBay(first, second)) {
+        DockingBay[] newBays = exchangeBay(first, second);
+        if (newBays != null) {
             return new Response(true, "Bays exchanged: " + first.getTransportID() + " is now at bay "
-                    + first.getDockingBay().getBayID() + " and " + second.getTransportID() + " is now at bay "
-                    + second.getDockingBay().getBayID() + ".", null);
+                    + newBays[0].getBayID() + " and " + second.getTransportID() + " is now at bay "
+                    + newBays[1].getBayID() + ".", null);
         }
         return new Response(false, "Exchange failed. Both transports must be DOCKED or READY and in different bays.", null);
     }
