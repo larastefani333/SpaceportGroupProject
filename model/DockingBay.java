@@ -16,19 +16,19 @@ public class DockingBay {
         return bayID;
     }
 
-    public DockingBayStatus getStatus() {
+    public synchronized DockingBayStatus getStatus() {
         return status;
     }
 
-    public void setStatus(DockingBayStatus status) {
+    public synchronized void setStatus(DockingBayStatus status) {
         this.status = status;
     }
 
-    public Transport getAssignedTransport() {
+    public synchronized Transport getAssignedTransport() {
         return assignedTransport;
     }
 
-    public void setAssignedTransport(Transport transport) {
+    public synchronized void setAssignedTransport(Transport transport) {
         this.assignedTransport = transport;
     }
 }
