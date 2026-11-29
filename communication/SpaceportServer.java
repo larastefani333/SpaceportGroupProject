@@ -41,8 +41,8 @@ public class SpaceportServer {
         this.connections = new ArrayList<>();
         this.cargoService = new CargoService();
         this.dockingService = new DockingService();
-        this.maintenanceService = new MaintenanceService();
         this.transportService = new TransportService();
+        this.maintenanceService = new MaintenanceService(transportService);
 
         this.notificationService = new NotificationService(this);
         // need to implement event logger but leaving as null parameter for now
