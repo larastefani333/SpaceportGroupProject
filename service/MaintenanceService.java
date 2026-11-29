@@ -2,22 +2,110 @@ package service;
 
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Map;
 import communication.Request;
 import communication.Response;
 import model.MaintenanceTeam;
 import model.Transport;
+import model.Administrator;
 import model.MaintenanceTeamStatus;
 import model.TransportState;
 
 public class MaintenanceService implements Service {
 
-    @Override
-    public Response handleRequest(Request request) {
-        //process maintenance requests from clients
-        throw new UnsupportedOperationException("Maintenance request handling not yet implemented");
+    private final TransportService transportService;
+    private final List<MaintenanceTeam> teams = new ArrayList<>();
+
+    public MaintenanceService(TransportService transportService) {
+        this.transportService = transportService;
     }
 
-    private final List<MaintenanceTeam> teams = new ArrayList<>();
+    @Override
+    public Response handleRequest(Request request) {
+        // validate request
+        if (request == null || request.getEventType() == null || request.getParameters() == null || request.getUser() == null){
+            return new Response(false, "Invalid maintenance request", null);
+        }
+
+        Map<String, Object> params = request.getParameters();
+
+        switch (request.getEventType()) {
+            case MAINTENANCE_ASSIGNED: {
+                // retrieve transport and team ids
+                String transportID = getID(params, "transportID");
+                String teamID = getID(params, "teamID");
+
+                //find transport & team
+                Transport transport = transportService.getTransport(transportID);
+                MaintenanceTeam team = getTeam(teamID);
+
+                if (transport == null){
+                    return new Response(false, "Transport not found", null);
+                }
+
+                if (team == null){
+                    return new Response(false, "Maintenance Team not found", null);
+                }
+
+                //attempt assignment
+                if (assignTeam(transport, team)){
+                    return new Response(true, "Team " + teamID + " assigned to transport " + transportID + ".", null);
+                }
+
+                return new Response(false, "Unable to assign maintenance team", null);
+            }
+
+            case MAINTENANCE_COMPLETED: {
+                //find transport
+                String transportID = getID(params, "transportID");
+                Transport transport = transportService.getTransport(transportID);
+
+                if (transport == null){
+                    return new Response(false, "Transport not found", null);
+                }
+
+                //attempt to complete maintenance
+                if (completeMaintenance(transport)){
+                    return new Response(true, "Maintenance completed for transport " + transportID + ".", null);
+                }
+                return new Response(false, "Unable to complete maintenance", null);
+            }
+
+            case MAINTENANCE_DECOMMISSIONED: {
+                //check admin permissions
+                if (!(request.getUser() instanceof Administrator)) {
+                    return new Response(false, "Unauthorised operation", null);
+                }
+                String teamID = getID(params, "teamID");
+
+                //attempt to deactivate team
+                if (deactivateTeam(teamID)){
+                    return new Response(true, "Maintenance team " + teamID + " deactivated", null);
+                }
+
+                return new Response(false, "Unable to deactivate maintenance team", null);
+            }
+
+            default:
+                return new Response(false, "Invalid maintenance operation", null);
+        }
+    }
+
+    private String getID(Map<String, Object> params, String key){
+        //retrieve and validate id
+        Object value = params.get(key);
+
+        if (!(value instanceof String)){
+            return null;
+        }
+
+        String id = ((String) value).trim();
+
+        if (id.isEmpty()){
+            return null;
+        }
+        return id;
+    }
 
     public synchronized Boolean assignTeam(Transport transport, MaintenanceTeam team) {
         // validate assignment
@@ -96,6 +184,21 @@ public class MaintenanceService implements Service {
     public synchronized List<MaintenanceTeam> getTeams() {
         //return a copy of registered teams
         return new ArrayList<>(teams);
+    }
+
+    public synchronized MaintenanceTeam getTeam(String teamID) {
+        // find matching maintenance team
+        if (teamID == null){
+            return null;
+        }
+        for (MaintenanceTeam team : teams) {
+            if (team.getTeamID().equals(teamID)) {
+                return team;
+            }
+        }
+
+        // team not found
+        return null;
     }
 
     public synchronized boolean registerTeam(String teamID) {
