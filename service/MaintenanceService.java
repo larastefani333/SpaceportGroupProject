@@ -49,6 +49,20 @@ public class MaintenanceService implements Service {
         return true;
     }
 
+    public boolean addTeam(MaintenanceTeam team) {
+        if (team == null || readId(team.getTeamID()) == null) {
+            return false;
+        }
+
+        synchronized (teams) {
+            if (getTeam(team.getTeamID()) != null) {
+                return false;
+            }
+            teams.add(team);
+        }
+        return true;
+    }
+
     public MaintenanceTeam getTeam(String teamID) {
         String id = readId(teamID);
         if (id == null) {

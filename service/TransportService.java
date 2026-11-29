@@ -59,6 +59,19 @@ public class TransportService implements Service {
         return true;
     }
 
+    public boolean loadTransport(Transport transport) {
+        if (transport == null || transport.getTransportID() == null || transport.getTransportID().isBlank()) {
+            return false;
+        }
+        synchronized (transports) {
+            if (getTransport(transport.getTransportID()) != null) {
+                return false;
+            }
+            transports.add(transport);
+        }
+        return true;
+    }
+
     /**
      * Checks that new transport is valid :it has a unique ID, a capacity > zero, and is in WAITING state.
      *

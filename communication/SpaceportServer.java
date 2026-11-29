@@ -3,11 +3,13 @@ package communication;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import infrastructure.DataManager;
 import infrastructure.DepartureScheduler;
 import model.Administrator;
 import model.Notification;
@@ -23,6 +25,9 @@ import service.TransportService;
 
 public class SpaceportServer {
 
+    // Relative to the working directory, which is the project folder when run from IntelliJ.
+    private static final Path SAMPLE_DATA_FOLDER = Path.of("data", "sample");
+
     private final int port;
     private ServerSocket serverSocket;
     private ExecutorService threadPool;
@@ -35,11 +40,15 @@ public class SpaceportServer {
     private final NotificationService notificationService;
     private final EventManager eventManager;
     private final DepartureScheduler departureScheduler;
+    private final DataManager dataManager;
 
     private final List<ConnectionHandler> connections;
-    
-    
-    public SpaceportServer(int port) {
+
+    public SpaceportServer(int port) throws IOException {
+        this(port, SAMPLE_DATA_FOLDER);
+    }
+
+    public SpaceportServer(int port, Path dataFolder) throws IOException {
         this.port = port;
         this.connections = new ArrayList<>();
         this.transportService = new TransportService();
@@ -48,19 +57,25 @@ public class SpaceportServer {
         this.maintenanceService = new MaintenanceService(transportService);
 
         this.notificationService = new NotificationService(this);
-        // need to implement event logger but leaving as null parameter for now
         this.eventManager = new EventManager(null, notificationService);
 
         this.departureScheduler = new DepartureScheduler(transportService, dockingService, eventManager, 1000);
+
+        // TODO: once saving works, load the saved data instead when it exists.
+        this.dataManager = new DataManager();
+        dataManager.loadSystemData(dataFolder, transportService, dockingService, maintenanceService);
+        System.out.println("Loaded " + transportService.getTransports().size() + " transports, "
+                + dockingService.getBays().size() + " docking bays and "
+                + maintenanceService.getTeams().size() + " maintenance teams from " + dataFolder.toAbsolutePath());
 
         this.running = false;
     }
 
     public static void main(String[] args) {
-        SpaceportServer server = new SpaceportServer(5000);
         try {
+            SpaceportServer server = new SpaceportServer(5000);
             server.start();
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             System.err.println("SpaceportServer failed to start: " + e.getMessage());
         }
     }
