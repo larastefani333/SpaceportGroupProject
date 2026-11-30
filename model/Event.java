@@ -27,7 +27,21 @@ public class Event {
         this.timestamp = timestamp;
         this.description = eventType.getCategory() == EventCategory.CONNECTION
                 ? user.getUsername() + " (" + user.getRole().getDisplayName() + ") " + eventType.getDisplayName().toLowerCase()
-                : eventType.getDisplayName();
+                : eventType.getDisplayName() + describeIDs(this.associatedIDs);
+    }
+
+    private static String describeIDs(Map<String, String> ids) {
+        if (ids.isEmpty()) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder(" (");
+        for (Map.Entry<String, String> id : ids.entrySet()) {
+            if (text.length() > 2) {
+                text.append(", ");
+            }
+            text.append(id.getKey()).append(": ").append(id.getValue());
+        }
+        return text.append(")").toString();
     }
 
     public String getEventID() {

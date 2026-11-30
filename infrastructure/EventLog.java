@@ -29,13 +29,14 @@ public class EventLog {
         String eventID = event.getEventID();
         RequestType eventType = event.getEventType();
         User user = event.getUser();
-        String userId = user.getUserID();
+        String userName = user == null ? "system" : user.getUsername();
+        String userId = user == null ? "" : user.getUserID();
         LocalDateTime timestamp = event.getTimestamp();
         String description = event.getDescription();
         Map<String, String> associatedIDs = event.getAssociatedIDs();
 
         String escapedEventType = escape(event.getEventType().getDisplayName());
-        String escapedUser  = escape(event.getUser().getUsername());
+        String escapedUser  = escape(userName);
         String escapedUserID = escape(userId);
         String escapedTimestamp = escape(event.getTimestamp().toString());
         String escapedDescription = escape(event.getDescription());

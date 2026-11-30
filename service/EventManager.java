@@ -42,6 +42,17 @@ public class EventManager {
         notificationService.handleEvent(event);
     }
 
+    public void createSystemEvent(RequestType eventType, Map<String, String> associatedIDs) {
+        Event event = new Event(
+                UUID.randomUUID().toString(),
+                eventType,
+                null,
+                associatedIDs
+        );
+        eventLog.logEvent(event);
+        notificationService.handleEvent(event);
+    }
+
     private Map<String, String> getAssociatedIDs(Request request) {
         Map<String, String> associatedIDs = new HashMap<>();
         for (Map.Entry<String, Object> parameter : request.getParameters().entrySet()) {

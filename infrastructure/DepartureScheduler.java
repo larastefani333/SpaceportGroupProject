@@ -1,7 +1,9 @@
 package infrastructure;
 
 import java.util.List;
+import java.util.Map;
 
+import model.RequestType;
 import model.Transport;
 import service.DockingService;
 import service.EventManager;
@@ -76,8 +78,9 @@ public class DepartureScheduler implements Runnable {
     public void checkScheduledDepartures() {
         List<Transport> readyToDepart = transportService.getReadyTransports();
         for (Transport transport : readyToDepart) {
-            if (dockingService.processDeparture(transport)) {
-                // TODO: notify success
+            if (dockingService.processDeparture(transport) && eventManager != null) {
+                eventManager.createSystemEvent(RequestType.TRANSPORT_DEPARTED,
+                        Map.of("transportID", transport.getTransportID()));
             }
         }
     }
