@@ -43,7 +43,11 @@ public class DepartureScheduler implements Runnable {
     @Override
     public void run() {
         while (running && !Thread.currentThread().isInterrupted()) {
-            checkScheduledDepartures();
+            try {
+                checkScheduledDepartures();
+            } catch (RuntimeException e) {
+                System.err.println("Departure check failed: " + e);
+            }
             try {
                 Thread.sleep(pollingIntervalMillis);
             } catch (InterruptedException e) {
