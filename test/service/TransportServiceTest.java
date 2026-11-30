@@ -9,10 +9,8 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -200,18 +198,15 @@ class TransportServiceTest {
 
     private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch ready = new CountDownLatch(threadCount);
-        CountDownLatch start = new CountDownLatch(1);
-
+        StartGate gate = new StartGate();
         boolean[] results = new boolean[threadCount];
         Throwable[] errors = new Throwable[threadCount];
 
         for (int i = 0; i < threadCount; i++) {
             int threadNumber = i;
             executor.execute(() -> {
-                ready.countDown();
                 try {
-                    start.await();
+                    gate.waitUntilOpen();
                     results[threadNumber] = task.run(threadNumber);
                 } catch (Throwable t) {
                     errors[threadNumber] = t;
@@ -219,13 +214,15 @@ class TransportServiceTest {
             });
         }
 
-        ready.await();       // every thread is created and waiting
-        start.countDown();   // release them all at once
+        gate.open();
         executor.shutdown();
 
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-            executor.shutdownNow();
-            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!executor.isTerminated()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("Threads did not finish within 10 seconds (possible deadlock).");
+            }
+            Thread.sleep(1);
         }
         for (Throwable error : errors) {
             if (error != null) {
@@ -233,6 +230,26 @@ class TransportServiceTest {
             }
         }
         return results;
+    }
+
+    /**
+     * Holds every thread back until open() is called, then releases them all at once.
+     * Same idea as the readers-writers demo: wait() inside a synchronized method until a condition
+     * holds, and notifyAll() to wake the waiting threads when it changes.
+     */
+    private static class StartGate {
+        private boolean open = false;
+
+        synchronized void waitUntilOpen() throws InterruptedException {
+            while (!open) {
+                wait();
+            }
+        }
+
+        synchronized void open() {
+            open = true;
+            notifyAll();
+        }
     }
 
     private int countSuccesses(boolean[] results) {

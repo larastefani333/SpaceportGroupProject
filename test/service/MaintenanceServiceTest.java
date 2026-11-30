@@ -10,10 +10,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -50,7 +48,9 @@ class MaintenanceServiceTest {
         return transport;
     }
 
-    /** Checks the transport and team point at each other, the transport is SERVICING and the team is BUSY. */
+    /**
+     * Checks the transport and team point at each other, the transport is SERVICING and the team is BUSY.
+     */
     private void assertServicing(Transport transport, MaintenanceTeam team) {
         assertEquals(TransportState.SERVICING, transport.getState());
         assertSame(team, transport.getMaintenanceTeam());
@@ -413,18 +413,15 @@ class MaintenanceServiceTest {
 
     private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch ready = new CountDownLatch(threadCount);
-        CountDownLatch start = new CountDownLatch(1);
-
+        StartGate gate = new StartGate();
         boolean[] results = new boolean[threadCount];
         Throwable[] errors = new Throwable[threadCount];
 
         for (int i = 0; i < threadCount; i++) {
             int threadNumber = i;
             executor.execute(() -> {
-                ready.countDown();
                 try {
-                    start.await();
+                    gate.waitUntilOpen();
                     results[threadNumber] = task.run(threadNumber);
                 } catch (Throwable t) {
                     errors[threadNumber] = t;
@@ -432,13 +429,15 @@ class MaintenanceServiceTest {
             });
         }
 
-        ready.await();
-        start.countDown();
+        gate.open();
         executor.shutdown();
 
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-            executor.shutdownNow();
-            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!executor.isTerminated()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("Threads did not finish within 10 seconds (possible deadlock).");
+            }
+            Thread.sleep(1);
         }
         for (Throwable error : errors) {
             if (error != null) {
@@ -446,6 +445,21 @@ class MaintenanceServiceTest {
             }
         }
         return results;
+    }
+
+    private static class StartGate {
+        private boolean open = false;
+
+        synchronized void waitUntilOpen() throws InterruptedException {
+            while (!open) {
+                wait();
+            }
+        }
+
+        synchronized void open() {
+            open = true;
+            notifyAll();
+        }
     }
 
     private int countSuccesses(boolean[] results) {

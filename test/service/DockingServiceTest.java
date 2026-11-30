@@ -7,15 +7,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CountDownLatch;
+import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,7 +45,9 @@ class DockingServiceTest {
         return transport;
     }
 
-    /** A READY transport whose departure time has already passed, so it is due to depart. */
+    /**
+     * A READY transport whose departure time has already passed, so it is due to depart.
+     */
     private Transport readyToDepartTransport(String id, DockingBay bay) {
         Transport transport = dockedTransport(id, bay);
         transport.setState(TransportState.READY);
@@ -59,7 +55,9 @@ class DockingServiceTest {
         return transport;
     }
 
-    /** Checks the transport and bay point at each other and the bay is OCCUPIED. */
+    /**
+     * Checks the transport and bay point at each other and the bay is OCCUPIED.
+     */
     private void assertLinked(Transport transport, DockingBay bay) {
         assertSame(bay, transport.getDockingBay(), transport.getTransportID() + " should be in bay " + bay.getBayID());
         assertSame(transport, bay.getAssignedTransport(), "Bay " + bay.getBayID() + " should hold " + transport.getTransportID());
@@ -588,18 +586,15 @@ class DockingServiceTest {
 
     private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch ready = new CountDownLatch(threadCount);
-        CountDownLatch start = new CountDownLatch(1);
-
+        StartGate gate = new StartGate();
         boolean[] results = new boolean[threadCount];
         Throwable[] errors = new Throwable[threadCount];
 
         for (int i = 0; i < threadCount; i++) {
             int threadNumber = i;
             executor.execute(() -> {
-                ready.countDown();
                 try {
-                    start.await();
+                    gate.waitUntilOpen();
                     results[threadNumber] = task.run(threadNumber);
                 } catch (Throwable t) {
                     errors[threadNumber] = t;
@@ -607,13 +602,15 @@ class DockingServiceTest {
             });
         }
 
-        ready.await();
-        start.countDown();
+        gate.open();
         executor.shutdown();
 
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-            executor.shutdownNow();
-            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!executor.isTerminated()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("Threads did not finish within 10 seconds (possible deadlock).");
+            }
+            Thread.sleep(1);
         }
         for (Throwable error : errors) {
             if (error != null) {
@@ -621,6 +618,21 @@ class DockingServiceTest {
             }
         }
         return results;
+    }
+
+    private static class StartGate {
+        private boolean open = false;
+
+        synchronized void waitUntilOpen() throws InterruptedException {
+            while (!open) {
+                wait();
+            }
+        }
+
+        synchronized void open() {
+            open = true;
+            notifyAll();
+        }
     }
 
     private int countSuccesses(boolean[] results) {

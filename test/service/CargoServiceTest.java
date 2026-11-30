@@ -8,10 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -321,18 +319,15 @@ class CargoServiceTest {
 
     private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch ready = new CountDownLatch(threadCount);
-        CountDownLatch start = new CountDownLatch(1);
-
+        StartGate gate = new StartGate();
         boolean[] results = new boolean[threadCount];
         Throwable[] errors = new Throwable[threadCount];
 
         for (int i = 0; i < threadCount; i++) {
             int threadNumber = i;
             executor.execute(() -> {
-                ready.countDown();
                 try {
-                    start.await();
+                    gate.waitUntilOpen();
                     results[threadNumber] = task.run(threadNumber);
                 } catch (Throwable t) {
                     errors[threadNumber] = t;
@@ -340,13 +335,15 @@ class CargoServiceTest {
             });
         }
 
-        ready.await();
-        start.countDown();
+        gate.open();
         executor.shutdown();
 
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-            executor.shutdownNow();
-            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!executor.isTerminated()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("Threads did not finish within 10 seconds (possible deadlock).");
+            }
+            Thread.sleep(1);
         }
         for (Throwable error : errors) {
             if (error != null) {
@@ -354,6 +351,21 @@ class CargoServiceTest {
             }
         }
         return results;
+    }
+
+    private static class StartGate {
+        private boolean open = false;
+
+        synchronized void waitUntilOpen() throws InterruptedException {
+            while (!open) {
+                wait();
+            }
+        }
+
+        synchronized void open() {
+            open = true;
+            notifyAll();
+        }
     }
 
     private int countSuccesses(boolean[] results) {

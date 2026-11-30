@@ -16,10 +16,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -114,7 +112,6 @@ class DepartureSchedulerTest {
         int[] unloads = new int[threadCount];
         scheduler.start();
 
-        // Each client keeps loading and unloading one unit on its transport until the transport departs.
         runConcurrently(threadCount, i -> {
             Transport transport = transports.get(i % transportCount);
             long deadline = System.currentTimeMillis() + 5000;
@@ -252,7 +249,9 @@ class DepartureSchedulerTest {
         return transport;
     }
 
-    /** A READY transport in the given bay, departing at the given time. */
+    /**
+     * A READY transport in the given bay, departing at the given time.
+     */
     private Transport readyTransport(String id, DockingBay bay, LocalDateTime departure) {
         Transport transport = dockedTransport(id, bay);
         transport.setState(TransportState.READY);
@@ -271,7 +270,6 @@ class DepartureSchedulerTest {
         assertEquals(DockingBayStatus.AVAILABLE, bay.getStatus());
     }
 
-    /** True once every bay holds one of the waiting transports, so the losers can stop trying. */
     private boolean allTakenByWaiting(List<DockingBay> bays, List<Transport> waiting) {
         for (DockingBay bay : bays) {
             if (!waiting.contains(bay.getAssignedTransport())) {
@@ -281,7 +279,9 @@ class DepartureSchedulerTest {
         return true;
     }
 
-    /** Polls the condition every few milliseconds until it is true or the time runs out. */
+    /**
+     * Polls the condition every few milliseconds until it is true or the time runs out.
+     */
     private boolean waitUntil(BooleanSupplier condition, long timeoutMillis) {
         long deadline = System.currentTimeMillis() + timeoutMillis;
         while (System.currentTimeMillis() < deadline) {
@@ -306,18 +306,15 @@ class DepartureSchedulerTest {
 
     private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch ready = new CountDownLatch(threadCount);
-        CountDownLatch start = new CountDownLatch(1);
-
+        StartGate gate = new StartGate();
         boolean[] results = new boolean[threadCount];
         Throwable[] errors = new Throwable[threadCount];
 
         for (int i = 0; i < threadCount; i++) {
             int threadNumber = i;
             executor.execute(() -> {
-                ready.countDown();
                 try {
-                    start.await();
+                    gate.waitUntilOpen();
                     results[threadNumber] = task.run(threadNumber);
                 } catch (Throwable t) {
                     errors[threadNumber] = t;
@@ -325,13 +322,15 @@ class DepartureSchedulerTest {
             });
         }
 
-        ready.await();
-        start.countDown();
+        gate.open();
         executor.shutdown();
 
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-            executor.shutdownNow();
-            fail("Threads did not finish within 10 seconds (possible deadlock).");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!executor.isTerminated()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("Threads did not finish within 10 seconds (possible deadlock).");
+            }
+            Thread.sleep(1);
         }
         for (Throwable error : errors) {
             if (error != null) {
@@ -339,5 +338,20 @@ class DepartureSchedulerTest {
             }
         }
         return results;
+    }
+
+    private static class StartGate {
+        private boolean open = false;
+
+        synchronized void waitUntilOpen() throws InterruptedException {
+            while (!open) {
+                wait();
+            }
+        }
+
+        synchronized void open() {
+            open = true;
+            notifyAll();
+        }
     }
 }
