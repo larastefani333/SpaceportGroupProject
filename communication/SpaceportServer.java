@@ -5,8 +5,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -14,11 +16,7 @@ import java.util.concurrent.Executors;
 import infrastructure.DataManager;
 import infrastructure.DepartureScheduler;
 import infrastructure.EventLog;
-import model.Administrator;
-import model.Notification;
-import model.RequestType;
-import model.User;
-import model.UserRole;
+import model.*;
 import service.CargoService;
 import service.DockingService;
 import service.EventManager;
@@ -49,6 +47,7 @@ public class SpaceportServer {
     private final TransportService transportService;
     private final NotificationService notificationService;
     private final EventManager eventManager;
+    private final EventLog eventLog;
     private final DepartureScheduler departureScheduler;
     private final DataManager dataManager;
 
@@ -72,7 +71,8 @@ public class SpaceportServer {
         this.maintenanceService = new MaintenanceService(transportService);
 
         this.notificationService = new NotificationService(this);
-        this.eventManager = new EventManager(new EventLog(), notificationService);
+        this.eventLog = new EventLog();
+        this.eventManager = new EventManager(eventLog, notificationService);
 
         this.departureScheduler = new DepartureScheduler(transportService, dockingService, eventManager, 1000);
 
@@ -202,6 +202,7 @@ public class SpaceportServer {
             case MAINTENANCE -> maintenanceService.handleRequest(request);
             case TRANSPORTS -> transportService.handleRequest(request);
             case CONNECTIONS -> handleConnectionRequest(request);
+            case EVENT_LOG -> handleEventLogRequest(request);
             default -> new Response(false, "Unsupported operation.", null);
         };
 
@@ -220,6 +221,31 @@ public class SpaceportServer {
             return new Response(true, "Connected users retrieved successfully.", getConnectedUsers(), request.getEventType());
         }
         return new Response(false, "Unsupported connection operation.", null);
+    }
+
+    private Response handleEventLogRequest(Request request) {
+        if (request.getEventType() != RequestType.EVENT_LOG_VIEWED) {
+            return new Response(false, "Unsupported event log operation.", null);
+        }
+        DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
+        String format = "%-19s  %-30s  %-12s  %s%n";
+        StringBuilder table = new StringBuilder();
+        table.append(String.format(format, "TIME", "EVENT", "USER", "DETAILS"));
+
+        List<Event> history = eventLog.getEventHistory(null);
+        for (Event event : history) {
+            String user = event.getUser() == null ? "system" : event.getUser().getUsername();
+            StringBuilder details = new StringBuilder();
+            for (Map.Entry<String, String> id : event.getAssociatedIDs().entrySet()) {
+                if (details.length() > 0) {
+                    details.append(", ");
+                }
+                details.append(id.getKey()).append(": ").append(id.getValue());
+            }
+            table.append(String.format(format, event.getTimestamp().format(timeFormat),
+                    event.getEventType().getDisplayName(), user, details));
+        }
+        return new Response(true, history.size() + " events.", table.toString(), RequestType.EVENT_LOG_VIEWED);
     }
 
     synchronized void registerConnection(ConnectionHandler conn) {

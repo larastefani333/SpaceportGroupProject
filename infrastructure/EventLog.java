@@ -142,6 +142,7 @@ public class EventLog {
                 String rawType = getJsonValue(blockBody, "Event Type");
                 String rawUser = getJsonValue(blockBody, "User");
                 String rawUserId = getJsonValue(blockBody, "User ID");
+                LocalDateTime timestamp = LocalDateTime.parse(getJsonValue(blockBody, "Timestamp"));
 
                 // Parse associatedIDs using the helper method
                 Map<String, String> associatedIDs = getJsonMap(blockBody, "Associated IDs");
@@ -156,7 +157,7 @@ public class EventLog {
                 };
 
                 // Pass associatedIDs into the Event constructor
-                Event event = new Event(eventID, eventType, user, associatedIDs);
+                Event event = new Event(eventID, eventType, user, associatedIDs, timestamp);
                 history.add(event);
             }
 

@@ -21,6 +21,8 @@ public enum RequestType {
     TRANSPORT_DEPARTED("Depart Transport", EventCategory.SYSTEM, EventGroup.TRANSPORTS),
     TRANSPORTS_VIEWED("View Transports", EventCategory.CLIENT, EventGroup.TRANSPORTS, false, false),
 
+    EVENT_LOG_VIEWED("View Event Log", EventCategory.CLIENT, EventGroup.EVENT_LOG, false, false),
+
     CLIENT_CONNECTED("Client Connected", EventCategory.CONNECTION, EventGroup.CONNECTIONS),
     CLIENT_DISCONNECTED("Client Disconnected", EventCategory.CONNECTION, EventGroup.CONNECTIONS),
     ADMIN_CONNECTED("Administrator Connected", EventCategory.CONNECTION, EventGroup.CONNECTIONS),

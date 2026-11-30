@@ -14,15 +14,20 @@ public class Event {
     private final Map<String, String> associatedIDs;
 
     public Event(String eventID, RequestType eventType, User user, Map<String, String> associatedIDs) {
+        this(eventID, eventType, user, associatedIDs, LocalDateTime.now());
+    }
 
+
+    public Event(String eventID, RequestType eventType, User user, Map<String, String> associatedIDs,
+                 LocalDateTime timestamp) {
         this.eventID = eventID;
         this.eventType = eventType;
         this.user = user;
         this.associatedIDs = associatedIDs == null ? Map.of() : Map.copyOf(associatedIDs);
-        this.timestamp = LocalDateTime.now();
+        this.timestamp = timestamp;
         this.description = eventType.getCategory() == EventCategory.CONNECTION
-            ? user.getUsername() + " (" + user.getRole().getDisplayName() + ") " + eventType.getDisplayName().toLowerCase()
-            : eventType.getDisplayName();
+                ? user.getUsername() + " (" + user.getRole().getDisplayName() + ") " + eventType.getDisplayName().toLowerCase()
+                : eventType.getDisplayName();
     }
 
     public String getEventID() {
