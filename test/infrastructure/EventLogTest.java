@@ -1,4 +1,4 @@
-package test.infrastructure;
+package infrastructure;
 
 import infrastructure.EventLog;
 import model.Event;
@@ -17,6 +17,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -147,5 +149,104 @@ class EventLogTest {
         assertTrue(escaped.contains("\\n"), "Escaped string should contain literal \\n");
 
         assertEquals("", eventLog.escape(null), "Null input to escape should return empty string");
+    }
+
+    @Test
+    @DisplayName("Concurrent writes from many terminals are all recorded exactly once")
+    void concurrentLogsAreAllRecorded() throws InterruptedException {
+        int threadCount = 50;
+        User user = createTestUser("U-01", "alice");
+
+        runConcurrently(threadCount, i -> {
+            eventLog.logEvent(new Event("EVT-" + i, RequestType.CARGO_LOADED, user, Map.of("transportID", "T" + i)));
+            return true;
+        });
+
+        List<Event> history = eventLog.getEventHistory(null);
+        assertEquals(threadCount, history.size(), "Every event should be in the log exactly once");
+        for (int i = 0; i < threadCount; i++) {
+            String id = "EVT-" + i;
+            assertTrue(history.stream().anyMatch(e -> e.getEventID().equals(id)), id + " is missing from the log");
+        }
+    }
+
+    @Test
+    @DisplayName("Terminals viewing the log while others write to it always read a complete log")
+    void readingWhileWritingAlwaysSeesACompleteLog() throws InterruptedException {
+        int writers = 20;
+        User user = createTestUser("U-01", "alice");
+
+        // Even-numbered threads write an event; odd-numbered threads read the whole log at the same time.
+        boolean[] results = runConcurrently(writers * 2, i -> {
+            if (i % 2 == 0) {
+                eventLog.logEvent(new Event("EVT-" + i, RequestType.CARGO_LOADED, user, Map.of("transportID", "T" + i)));
+                return true;
+            }
+            List<Event> seen = eventLog.getEventHistory(null);
+            return seen.size() <= writers;   // a reader must never see a half-written or corrupted log
+        });
+
+        for (boolean result : results) {
+            assertTrue(result);
+        }
+        assertEquals(writers, eventLog.getEventHistory(null).size(), "Every write should be in the log exactly once");
+    }
+
+    /**
+     * Helper methods for the concurrency tests (same approach as the service tests).
+     */
+    private interface Task {
+        boolean run(int threadNumber);
+    }
+
+    private boolean[] runConcurrently(int threadCount, Task task) throws InterruptedException {
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        StartGate gate = new StartGate();
+        boolean[] results = new boolean[threadCount];
+        Throwable[] errors = new Throwable[threadCount];
+
+        for (int i = 0; i < threadCount; i++) {
+            int threadNumber = i;
+            executor.execute(() -> {
+                try {
+                    gate.waitUntilOpen();
+                    results[threadNumber] = task.run(threadNumber);
+                } catch (Throwable t) {
+                    errors[threadNumber] = t;
+                }
+            });
+        }
+
+        gate.open();
+        executor.shutdown();
+
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!executor.isTerminated()) {
+            if (System.currentTimeMillis() > deadline) {
+                fail("Threads did not finish within 10 seconds (possible deadlock).");
+            }
+            Thread.sleep(1);
+        }
+        for (Throwable error : errors) {
+            if (error != null) {
+                fail("A thread threw an exception: " + error);
+            }
+        }
+        return results;
+    }
+
+    private static class StartGate {
+        private boolean open = false;
+
+        synchronized void waitUntilOpen() throws InterruptedException {
+            while (!open) {
+                wait();
+            }
+        }
+
+        synchronized void open() {
+            open = true;
+            notifyAll();
+        }
     }
 }

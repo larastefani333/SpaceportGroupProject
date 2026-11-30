@@ -24,7 +24,7 @@ public class EventLog {
 
     private List<Event> event;
 
-    public void logEvent(Event event) {
+    public synchronized void logEvent(Event event) {
         // record event
         String eventID = event.getEventID();
         RequestType eventType = event.getEventType();
@@ -94,23 +94,16 @@ public class EventLog {
         myWriter.write("  \"" + eventID + "\": {\n");
         myWriter.write(String.format("\"Event Type\"" + ": " + "\"%s\",", eventType).indent(4));
         myWriter.write(String.format("\"User\"" + ": " + "\"%s\",", user).indent(4));
-        myWriter.write(String.format("\"User ID\"" + ": " + "\"%s\",", timestamp).indent(4));
+        myWriter.write(String.format("\"User ID\"" + ": " + "\"%s\",", userId).indent(4));
         myWriter.write(String.format("\"Timestamp\"" + ": " + "\"%s\",", timestamp).indent(4));
         myWriter.write(String.format("\"Description\"" + ": " + "\"%s\",", description).indent(4));
-        myWriter.write("\"Associated IDs\"" + ": {\n".indent(4));
-        for (Map.Entry<String, String> entry : associatedIDs.entrySet())
-        {
-            if (entries < associatedIDs.size() - 1)
-            {
-                myWriter.write(String.format("\"%s\": " + "\"%s\",", entry.getKey(), entry.getValue()).indent(8));
-            }
-            else
-            {
-                myWriter.write(String.format("\"%s\": " + "\"%s\"", entry.getKey(), entry.getValue()).indent(8));
-                myWriter.write("}".indent(4));
-            }
+        myWriter.write("\"Associated IDs\": {".indent(4));
+        for (Map.Entry<String, String> entry : associatedIDs.entrySet()) {
+            String comma = entries < associatedIDs.size() - 1 ? "," : "";
+            myWriter.write(String.format("\"%s\": \"%s\"%s", entry.getKey(), entry.getValue(), comma).indent(8));
             entries++;
         }
+        myWriter.write("}".indent(4));
         myWriter.write("}\n".indent(2));
     }
 
@@ -125,7 +118,7 @@ public class EventLog {
         return null;
     }
 
-    public List<Event> getEventHistory(File logs) {
+    public synchronized List<Event> getEventHistory(File logs) {
         // get event history
         List<Event> history = new ArrayList<>();
         File file = createFile();
@@ -170,7 +163,6 @@ public class EventLog {
         } catch (IOException e) {
             throw new RuntimeException("Failed to read event log file", e);
         }
-        System.out.println(history);
         return history;
     }
 
@@ -196,7 +188,7 @@ public class EventLog {
         int blockStart = startIndex + searchPrefix.length();
         int blockEnd = json.indexOf("}", blockStart);
         if (blockEnd == -1) {
-            return map;
+            blockEnd = json.length();
         }
 
         String mapContent = json.substring(blockStart, blockEnd);

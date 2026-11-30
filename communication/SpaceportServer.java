@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 
 import infrastructure.DataManager;
 import infrastructure.DepartureScheduler;
+import infrastructure.EventLog;
 import model.Administrator;
 import model.Notification;
 import model.RequestType;
@@ -71,7 +72,7 @@ public class SpaceportServer {
         this.maintenanceService = new MaintenanceService(transportService);
 
         this.notificationService = new NotificationService(this);
-        this.eventManager = new EventManager(null, notificationService);
+        this.eventManager = new EventManager(new EventLog(), notificationService);
 
         this.departureScheduler = new DepartureScheduler(transportService, dockingService, eventManager, 1000);
 
