@@ -208,7 +208,6 @@ public class CargoService implements Service {
      *
      * @param id
      * @return transport if found, null if not.
-     * todo: check with team if this should be a case insensitive check or not?
      */
     private Transport findTransport(Object id) {
         if (id == null) {

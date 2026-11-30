@@ -43,8 +43,13 @@ public class ConnectionHandler implements Runnable {
                     // This also makes sure events are logged under the real user.
                     Request trusted = new Request(request.getEventType(), request.getParameters(), user);
 
-                    // Forward request to server
-                    Response response = server.handleRequest(trusted);
+                    Response response;
+                    try {
+                        response = server.handleRequest(trusted);
+                    } catch (RuntimeException e) {
+                        System.err.println("Error handling " + trusted.getEventType() + ": " + e);
+                        response = new Response(false, "The server could not complete that request.", null);
+                    }
 
                     // send result back to client as response
                     sendMessage(response);

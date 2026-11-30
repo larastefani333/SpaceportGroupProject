@@ -37,7 +37,6 @@ public class TransportService implements Service {
                 }
                 yield handleAddTransport(request.getParameters());
             }
-            // TODO: reject all SYSTEM and CONNECTION requests centrally in SpaceportServer.handleRequest (using RequestType.getCategory()); this case can then be removed.
             case TRANSPORT_DEPARTED -> new Response(false,
                     "Departures are processed automatically by the server and cannot be requested.", null);
             case TRANSPORTS_VIEWED -> handleViewTransports();
@@ -104,7 +103,6 @@ public class TransportService implements Service {
     /**
      * Finds transport by its ID, case insensitive.
      *
-     * TODO: confirm with team if this should be a case insensitive check.
      * @param transportId
      * @return matching transport if found, null if not.
      */
@@ -134,7 +132,6 @@ public class TransportService implements Service {
 
     /**
      * @return a list of transports currently in READY state.
-     * TODO: transports return can change state after this method returns, make sure caller checks again while holding transport's lock.
      */
     public List<Transport> getReadyTransports() {
         List<Transport> readyTransports = new ArrayList<>();

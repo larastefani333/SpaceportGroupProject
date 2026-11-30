@@ -91,7 +91,7 @@ public class DockingService implements Service {
         return true;
     }
 
-    public Boolean validateAssignment(Transport transport, DockingBay bay) {
+    public boolean validateAssignment(Transport transport, DockingBay bay) {
         if (transport == null || bay == null) {
             return false;
         }
@@ -158,7 +158,7 @@ public class DockingService implements Service {
         return bay1 != null && bay2 != null && bay1 != bay2;
     }
 
-    public Boolean closeBay(DockingBay bay) {
+    public boolean closeBay(DockingBay bay) {
         if (bay == null) {
             return false;
         }
@@ -172,7 +172,7 @@ public class DockingService implements Service {
         return true;
     }
 
-    public Boolean openBay(DockingBay bay) {
+    public boolean openBay(DockingBay bay) {
         if (bay == null) {
             return false;
         }

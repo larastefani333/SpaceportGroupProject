@@ -388,7 +388,11 @@ class MaintenanceServiceTest {
                             && transport.getMaintenanceTeam() == team;
                     return maintenanceService.completeMaintenance(transport) && exclusive;
                 }
-                Thread.yield();
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    return false;
+                }
             }
             return false;
         });
