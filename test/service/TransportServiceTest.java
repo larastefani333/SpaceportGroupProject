@@ -232,11 +232,6 @@ class TransportServiceTest {
         return results;
     }
 
-    /**
-     * Holds every thread back until open() is called, then releases them all at once.
-     * Same idea as the readers-writers demo: wait() inside a synchronized method until a condition
-     * holds, and notifyAll() to wake the waiting threads when it changes.
-     */
     private static class StartGate {
         private boolean open = false;
 
