@@ -3,9 +3,11 @@ package communication;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Scanner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -27,11 +29,18 @@ public class SpaceportServer {
 
     // Relative to the working directory, which is the project folder when run from IntelliJ.
     private static final Path SAMPLE_DATA_FOLDER = Path.of("data", "sample");
+    private static final Path SAVED_DATA_FOLDER = Path.of("data", "saved");
 
     private final int port;
     private ServerSocket serverSocket;
     private ExecutorService threadPool;
-    private boolean running;
+    // volatile: stop() runs on the console thread and the accept loop must see the change straight away.
+    private volatile boolean running;
+    // Where stop() saves the data, or null to not save (e.g. in tests).
+    private final Path saveFolder;
+    // Guards starting and stopping, so they can't overlap; stopped means stop() has been called.
+    private final Object lifecycleLock = new Object();
+    private boolean stopped = false;
 
     private final CargoService cargoService;
     private final DockingService dockingService;
@@ -45,11 +54,16 @@ public class SpaceportServer {
     private final List<ConnectionHandler> connections;
 
     public SpaceportServer(int port) throws IOException {
-        this(port, SAMPLE_DATA_FOLDER);
+        this(port, chooseDataFolder(), SAVED_DATA_FOLDER);
     }
 
     public SpaceportServer(int port, Path dataFolder) throws IOException {
+        this(port, dataFolder, null);
+    }
+
+    public SpaceportServer(int port, Path dataFolder, Path saveFolder) throws IOException {
         this.port = port;
+        this.saveFolder = saveFolder;
         this.connections = new ArrayList<>();
         this.transportService = new TransportService();
         this.cargoService = new CargoService(transportService);
@@ -61,7 +75,6 @@ public class SpaceportServer {
 
         this.departureScheduler = new DepartureScheduler(transportService, dockingService, eventManager, 1000);
 
-        // TODO: once saving works, load the saved data instead when it exists.
         this.dataManager = new DataManager();
         dataManager.loadSystemData(dataFolder, transportService, dockingService, maintenanceService);
         System.out.println("Loaded " + transportService.getTransports().size() + " transports, "
@@ -74,40 +87,94 @@ public class SpaceportServer {
     public static void main(String[] args) {
         try {
             SpaceportServer server = new SpaceportServer(5000);
-            server.start();
+            listenForQuit(server);
+            server.start();   // returns once stop() has closed the server socket
         } catch (IOException | IllegalStateException e) {
             System.err.println("SpaceportServer failed to start: " + e.getMessage());
         }
     }
 
+    private static Path chooseDataFolder() {
+        return Files.isRegularFile(SAVED_DATA_FOLDER.resolve("transports.csv")) ? SAVED_DATA_FOLDER : SAMPLE_DATA_FOLDER;
+    }
+
+    private static void listenForQuit(SpaceportServer server) {
+        Thread console = new Thread(() -> {
+            System.out.println("Type 'quit' to shut down the server and save its data.");
+            Scanner in = new Scanner(System.in);
+            while (in.hasNextLine()) {
+                if (in.nextLine().trim().equalsIgnoreCase("quit")) {
+                    server.stop();
+                    return;
+                }
+            }
+        }, "ServerConsole");
+        console.start();
+    }
+
     public void start() throws IOException {
-        serverSocket = new ServerSocket(port);
-        int maxClientThreads = 10;
-        threadPool = Executors.newFixedThreadPool(maxClientThreads);
+        synchronized (lifecycleLock) {
+            if (stopped) {
+                return;
+            }
+            serverSocket = new ServerSocket(port);
+            int maxClientThreads = 10;
+            threadPool = Executors.newFixedThreadPool(maxClientThreads);
+            running = true;
+            departureScheduler.start();
+        }
         System.out.println("Spaceport Server started on port : " + port);
-        running = true;
-        departureScheduler.start();
         acceptConnections();
     }
 
     public void stop() {
-        try {
-            if (serverSocket != null) {
-                serverSocket.close();
+        synchronized (lifecycleLock) {
+            if (stopped) {
+                return;
             }
-        } catch (IOException e) {
-            System.out.println("Error closing server socket");
+            stopped = true;
+            running = false;
+            try {
+                if (serverSocket != null) {
+                    serverSocket.close();
+                }
+            } catch (IOException e) {
+                System.out.println("Error closing server socket");
+            }
         }
-        departureScheduler.stop();
-
-        notificationService.shutdown();
-     
-        if (threadPool != null) {
-            threadPool.shutdown();
-        }
-        running = false;
         System.out.println("\nSpaceport Server shutting down...");
 
+        departureScheduler.stopAndWait();
+
+        List<ConnectionHandler> open;
+        synchronized (this) {
+            open = new ArrayList<>(connections);
+        }
+        for (ConnectionHandler conn : open) {
+            conn.disconnect();
+        }
+        if (threadPool != null) {
+            threadPool.shutdown();
+            long deadline = System.currentTimeMillis() + 5000;
+            while (!threadPool.isTerminated() && System.currentTimeMillis() < deadline) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+        }
+
+        if (saveFolder != null) {
+            try {
+                dataManager.saveSystemData(saveFolder, transportService, dockingService, maintenanceService);
+                System.out.println("Saved system data to " + saveFolder.toAbsolutePath());
+            } catch (IOException e) {
+                System.err.println("Failed to save system data: " + e.getMessage());
+            }
+        }
+
+        notificationService.shutdown();
     }
 
     private void acceptConnections() {

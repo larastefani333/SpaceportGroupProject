@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,8 +78,45 @@ public class DataManager {
         }
     }
 
-    public void saveSystemData() {
-        // TODO: save transports, bays, teams and the event log on clean shutdown.
+    public void saveSystemData(Path folder, TransportService transportService,
+                               DockingService dockingService, MaintenanceService maintenanceService) throws IOException {
+        Files.createDirectories(folder);
+
+        List<String> transportLines = new ArrayList<>();
+        for (Transport transport : transportService.getTransports()) {
+            synchronized (transport) {
+                transportLines.add(String.join(",",
+                        transport.getTransportID(),
+                        transport.getState().name(),
+                        transport.getDockingBay() == null ? "" : transport.getDockingBay().getBayID(),
+                        transport.getMaintenanceTeam() == null ? "" : transport.getMaintenanceTeam().getTeamID(),
+                        String.valueOf(transport.getMaxCargoCapacity()),
+                        String.valueOf(transport.getCurrentCargo()),
+                        transport.getScheduledDeparture().toString()));
+            }
+        }
+
+        List<String> bayLines = new ArrayList<>();
+        for (DockingBay bay : dockingService.getBays()) {
+            synchronized (bay) {
+                Transport transport = bay.getAssignedTransport();
+                bayLines.add(String.join(",", bay.getBayID(), bay.getStatus().name(),
+                        transport == null ? "" : transport.getTransportID()));
+            }
+        }
+
+        List<String> teamLines = new ArrayList<>();
+        for (MaintenanceTeam team : maintenanceService.getTeams()) {
+            synchronized (team) {
+                Transport transport = team.getAssignedTransport();
+                teamLines.add(String.join(",", team.getTeamID(), team.getStatus().name(),
+                        transport == null ? "" : transport.getTransportID()));
+            }
+        }
+
+        Files.write(folder.resolve(TRANSPORTS_FILE), transportLines, StandardCharsets.UTF_8);
+        Files.write(folder.resolve(DOCKING_FILE), bayLines, StandardCharsets.UTF_8);
+        Files.write(folder.resolve(MAINTENANCE_FILE), teamLines, StandardCharsets.UTF_8);
     }
 
     private Map<String, String[]> readRows(Path file, int columns) throws IOException {
@@ -237,6 +275,6 @@ public class DataManager {
     }
 
     private IllegalStateException invalid(String message) {
-        return new IllegalStateException("Invalid sample data - " + message);
+        return new IllegalStateException("Invalid data - " + message);
     }
 }

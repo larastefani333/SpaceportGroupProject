@@ -15,6 +15,7 @@ public class DepartureScheduler implements Runnable {
     private final long pollingIntervalMillis;
 
     private volatile boolean running = false;
+    private volatile boolean finished = true;
     private Thread thread;
 
     public DepartureScheduler(TransportService transportService, DockingService dockingService, EventManager eventmanager, long pollingIntervalMillis) {
@@ -29,6 +30,7 @@ public class DepartureScheduler implements Runnable {
             return;
         }
         running = true;
+        finished = false;
         thread = new Thread(this, "DepartureScheduler");
         thread.start();
     }
@@ -40,19 +42,34 @@ public class DepartureScheduler implements Runnable {
         }
     }
 
-    @Override
-    public void run() {
-        while (running && !Thread.currentThread().isInterrupted()) {
+    public void stopAndWait() {
+        stop();
+        while (!finished) {
             try {
-                checkScheduledDepartures();
-            } catch (RuntimeException e) {
-                System.err.println("Departure check failed: " + e);
-            }
-            try {
-                Thread.sleep(pollingIntervalMillis);
+                Thread.sleep(10);
             } catch (InterruptedException e) {
                 return;
             }
+        }
+    }
+
+    @Override
+    public void run() {
+        try {
+            while (running && !Thread.currentThread().isInterrupted()) {
+                try {
+                    checkScheduledDepartures();
+                } catch (RuntimeException e) {
+                    System.err.println("Departure check failed: " + e);
+                }
+                try {
+                    Thread.sleep(pollingIntervalMillis);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        } finally {
+            finished = true;
         }
     }
 
