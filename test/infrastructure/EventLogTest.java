@@ -25,11 +25,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class EventLogTest {
 
     private EventLog eventLog;
-    private static final String LOG_FILE_PATH = "log.json";
+    private static final String LOG_FILE_PATH = "test-log.json";   // never the real log
 
     @BeforeEach
     void setUp() {
-        eventLog = new EventLog();
+        eventLog = new EventLog(new File(LOG_FILE_PATH));
         deleteLogFile();
     }
 

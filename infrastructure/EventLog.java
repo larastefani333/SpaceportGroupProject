@@ -18,11 +18,22 @@ import model.RequestType;
 import model.User;
 import model.UserRole;
 
-import static model.RequestType.CARGO_LOADED;
-
 public class EventLog {
 
-    private List<Event> event;
+    // The server keeps its log with the other saved data, so it persists between runs and stays out of Git.
+    public static final String DEFAULT_LOG_FILE = "data/saved/log.json";
+
+    private final File logFile;
+
+    /** The server's event log, kept in data/saved/log.json. */
+    public EventLog() {
+        this(new File(DEFAULT_LOG_FILE));
+    }
+
+    /** An event log kept in the given file. Tests use their own file so they never touch the real log. */
+    public EventLog(File logFile) {
+        this.logFile = logFile;
+    }
 
     public synchronized void logEvent(Event event) {
         // record event
@@ -42,6 +53,10 @@ public class EventLog {
         String escapedDescription = escape(event.getDescription());
 
         File file = createFile();
+        File folder = file.getAbsoluteFile().getParentFile();
+        if (folder != null) {
+            folder.mkdirs();
+        }
         Path path = Path.of(file.getAbsolutePath());
         boolean isNewFile = !file.exists() || file.length() == 0;
 
@@ -110,13 +125,7 @@ public class EventLog {
 
     public File createFile()
     {
-        try {
-            File myObj = new File("log.json");
-            return myObj;
-        } catch (Exception e) {
-            System.out.println(e.getMessage());
-        }
-        return null;
+        return logFile;
     }
 
     public synchronized List<Event> getEventHistory(File logs) {
@@ -232,7 +241,6 @@ public class EventLog {
                 eventsOfType.add(event);
             }
         }
-        System.out.println(eventsOfType);
         return eventsOfType;
     }
 
