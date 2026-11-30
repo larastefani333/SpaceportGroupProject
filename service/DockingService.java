@@ -32,6 +32,7 @@ public class DockingService implements Service {
                 }
                 yield request.getEventType() == RequestType.BAY_CLOSED ? handleCloseBay(params) : handleOpenBay(params);
             }
+            case BAYS_VIEWED -> handleViewBays();
             default -> new Response(false, "DockingService cannot handle " + request.getEventType() + ".", null);
         };
     }
@@ -268,6 +269,22 @@ public class DockingService implements Service {
             return new Response(true, "Bay " + bay.getBayID() + " reopened.", null);
         }
         return new Response(false, "Bay " + bay.getBayID() + " can only be reopened when it is closed.", null);
+    }
+
+    private Response handleViewBays() {
+        String format = "%-8s %-10s %s%n";
+        StringBuilder table = new StringBuilder();
+        table.append(String.format(format, "BAY", "STATUS", "TRANSPORT"));
+
+        List<DockingBay> snapshot = getBays();
+        for (DockingBay bay : snapshot) {
+            synchronized (bay) {
+                Transport transport = bay.getAssignedTransport();
+                table.append(String.format(format, bay.getBayID(), bay.getStatus(),
+                        transport == null ? "-" : transport.getTransportID()));
+            }
+        }
+        return new Response(true, snapshot.size() + " docking bays.", table.toString(), RequestType.BAYS_VIEWED);
     }
 
     private boolean isDockedOrReady(Transport transport) {

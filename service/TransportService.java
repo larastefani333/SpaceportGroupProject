@@ -3,6 +3,7 @@ package service;
 import communication.Request;
 import communication.Response;
 import model.Administrator;
+import model.RequestType;
 import model.Transport;
 import model.TransportState;
 
@@ -39,6 +40,7 @@ public class TransportService implements Service {
             // TODO: reject all SYSTEM and CONNECTION requests centrally in SpaceportServer.handleRequest (using RequestType.getCategory()); this case can then be removed.
             case TRANSPORT_DEPARTED -> new Response(false,
                     "Departures are processed automatically by the server and cannot be requested.", null);
+            case TRANSPORTS_VIEWED -> handleViewTransports();
             default -> new Response(false, "TransportService cannot handle " + request.getEventType() + ".", null);
         };
     }
@@ -204,6 +206,24 @@ public class TransportService implements Service {
             }
         }
         return null;
+    }
+
+    private Response handleViewTransports() {
+        String format = "%-10s %-10s %-8s %-9s %-11s %s%n";
+        StringBuilder table = new StringBuilder();
+        table.append(String.format(format, "ID", "STATE", "BAY", "TEAM", "CARGO", "DEPARTURE"));
+
+        List<Transport> snapshot = getTransports();
+        for (Transport transport : snapshot) {
+            synchronized (transport) {
+                String bay = transport.getDockingBay() == null ? "-" : transport.getDockingBay().getBayID();
+                String team = transport.getMaintenanceTeam() == null ? "-" : transport.getMaintenanceTeam().getTeamID();
+                String cargo = transport.getCurrentCargo() + "/" + transport.getMaxCargoCapacity();
+                table.append(String.format(format, transport.getTransportID(), transport.getState(),
+                        bay, team, cargo, transport.getScheduledDeparture()));
+            }
+        }
+        return new Response(true, snapshot.size() + " transports.", table.toString(), RequestType.TRANSPORTS_VIEWED);
     }
 
     /**

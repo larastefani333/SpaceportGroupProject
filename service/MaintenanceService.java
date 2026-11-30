@@ -30,6 +30,7 @@ public class MaintenanceService implements Service {
                 }
                 yield handleDecommissionTeam(params);
             }
+            case MAINTENANCE_TEAMS_VIEWED -> handleViewTeams();
             default -> new Response(false, "MaintenanceService cannot handle " + request.getEventType() + ".", null);
         };
     }
@@ -199,6 +200,23 @@ public class MaintenanceService implements Service {
             return new Response(true, "Team " + team.getTeamID() + " decommissioned.", null);
         }
         return new Response(false, "Team " + team.getTeamID() + " can only be decommissioned when it is AVAILABLE.", null);
+    }
+
+    private Response handleViewTeams() {
+        String format = "%-9s %-10s %s%n";
+        StringBuilder table = new StringBuilder();
+        table.append(String.format(format, "TEAM", "STATUS", "TRANSPORT"));
+
+        List<MaintenanceTeam> snapshot = getTeams();
+        for (MaintenanceTeam team : snapshot) {
+            synchronized (team) {
+                Transport transport = team.getAssignedTransport();
+                table.append(String.format(format, team.getTeamID(), team.getStatus(),
+                        transport == null ? "-" : transport.getTransportID()));
+            }
+        }
+        return new Response(true, snapshot.size() + " maintenance teams.", table.toString(),
+                RequestType.MAINTENANCE_TEAMS_VIEWED);
     }
 
     private String readId(Object value) {

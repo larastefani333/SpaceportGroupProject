@@ -30,6 +30,10 @@ public abstract class ControlTerminal extends JFrame {
     protected CardLayout interactionLayout;
     protected JTextArea notificationArea;
 
+    protected static final String OUTPUT_PANEL_NAME = "OUTPUT";
+    private JLabel outputHeading;
+    private JTextArea outputArea;
+    private static final Font OUTPUT_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 13);
     private static final Font TITLE_FONT = new Font(Font.MONOSPACED, Font.BOLD, 24);
     private static final Font HEADING_FONT = new Font(Font.MONOSPACED, Font.BOLD, 16);
     private static final Font BUTTON_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 14);
@@ -61,6 +65,10 @@ public abstract class ControlTerminal extends JFrame {
     protected abstract RequestType[] getOptions();
 
     protected void displayResponse(Response response) {
+        if (response.isSuccessful() && response.getRequestType() != null && response.getData() instanceof String table) {
+            displayOutput(response.getRequestType().getDisplayName() + " - " + response.getMessage(), table);
+            return;
+        }
         JOptionPane.showMessageDialog(
             this,
             response.getMessage(),
@@ -105,7 +113,31 @@ public abstract class ControlTerminal extends JFrame {
         interactionLayout = new CardLayout();
         interactionPnl = new JPanel(interactionLayout);
         interactionPnl.setBorder(BorderFactory.createTitledBorder("Interaction"));
+        interactionPnl.add(buildOutputPanel(), OUTPUT_PANEL_NAME);
         return interactionPnl;
+    }
+
+    private JPanel buildOutputPanel() {
+        JPanel outputPanel = new JPanel(new BorderLayout(5, 5));
+        outputHeading = new JLabel();
+        outputHeading.setFont(HEADING_FONT);
+
+        outputArea = new JTextArea();
+        outputArea.setEditable(false);
+        outputArea.setFont(OUTPUT_FONT);
+        outputArea.setLineWrap(false);
+
+        outputPanel.add(outputHeading, BorderLayout.NORTH);
+        outputPanel.add(new JScrollPane(outputArea), BorderLayout.CENTER);
+        return outputPanel;
+    }
+
+    /** Shows text on the output page, e.g. the result of a view request. */
+    protected void displayOutput(String title, String content) {
+        outputHeading.setText(title);
+        outputArea.setText(content);
+        outputArea.setCaretPosition(0);
+        showPage(OUTPUT_PANEL_NAME);
     }
 
     private JPanel buildNotificationPanel() {
