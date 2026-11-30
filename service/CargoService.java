@@ -98,11 +98,11 @@ public class CargoService implements Service {
             if (!validateCargoOperation(transport)) {
                 return false;
             }
-            int newTotal = transport.getCurrentCargo() + cargoUnits;
-            if (newTotal > transport.getMaxCargoCapacity()) {
+            int spaceLeft = transport.getMaxCargoCapacity() - transport.getCurrentCargo();
+            if (cargoUnits > spaceLeft) {
                 return false;
             }
-            transport.setCurrentCargo(newTotal);
+            transport.setCurrentCargo(transport.getCurrentCargo() + cargoUnits);
         }
         return true;
     }
