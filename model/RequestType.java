@@ -66,4 +66,13 @@ public enum RequestType {
     public boolean generatesEvent() {
         return generatesEvent;
     }
+
+    public static RequestType fromDisplayName(String displayName) {
+        for (RequestType type : RequestType.values()) {
+            if (type.getDisplayName().equalsIgnoreCase(displayName)) {
+                return type;
+            }
+        }
+        throw new IllegalArgumentException("Unknown RequestType: " + displayName);
+    }
 }

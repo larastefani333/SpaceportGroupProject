@@ -38,6 +38,7 @@ public class EventManager {
                 request.getUser(),
                 getAssociatedIDs(request)
         );
+        eventLog.logEvent(event);
         notificationService.handleEvent(event);
     }
 
