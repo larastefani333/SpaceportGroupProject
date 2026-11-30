@@ -58,6 +58,7 @@ public class DataManager {
         }
         checkNothingPointsAtMissingTransports(bayRows, transportRows, DOCKING_FILE);
         checkNothingPointsAtMissingTransports(teamRows, transportRows, MAINTENANCE_FILE);
+        checkListedTransportsAreLinked(bayRows, bays, teamRows, teams);
         checkBayStatuses(bays.values());
         checkTeamStatuses(teams.values());
 
@@ -228,6 +229,22 @@ public class DataManager {
         for (String[] row : rows.values()) {
             if (!row[2].isEmpty() && !transportRows.containsKey(key(row[2]))) {
                 throw invalid(file + " " + row[0] + ": transport " + row[2] + " does not exist.");
+            }
+        }
+    }
+
+    private void checkListedTransportsAreLinked(Map<String, String[]> bayRows, Map<String, DockingBay> bays,
+                                                Map<String, String[]> teamRows, Map<String, MaintenanceTeam> teams) {
+        for (String[] row : bayRows.values()) {
+            if (!row[2].isEmpty() && bays.get(key(row[0])).getAssignedTransport() == null) {
+                throw invalid(DOCKING_FILE + " " + row[0] + " lists transport " + row[2]
+                        + ", but that transport is not docked there.");
+            }
+        }
+        for (String[] row : teamRows.values()) {
+            if (!row[2].isEmpty() && teams.get(key(row[0])).getAssignedTransport() == null) {
+                throw invalid(MAINTENANCE_FILE + " " + row[0] + " lists transport " + row[2]
+                        + ", but that transport is not being serviced by it.");
             }
         }
     }
