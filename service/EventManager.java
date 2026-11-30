@@ -38,6 +38,18 @@ public class EventManager {
                 request.getUser(),
                 getAssociatedIDs(request)
         );
+        eventLog.logEvent(event);
+        notificationService.handleEvent(event);
+    }
+
+    public void createSystemEvent(RequestType eventType, Map<String, String> associatedIDs) {
+        Event event = new Event(
+                UUID.randomUUID().toString(),
+                eventType,
+                null,
+                associatedIDs
+        );
+        eventLog.logEvent(event);
         notificationService.handleEvent(event);
     }
 

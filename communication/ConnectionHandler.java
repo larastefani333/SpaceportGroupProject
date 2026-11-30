@@ -38,14 +38,24 @@ public class ConnectionHandler implements Runnable {
             while (connected) {
                 Object message = input.readObject();
                 if (message instanceof Request request) {
-                    // Forward request to server
-                    Response response = server.handleRequest(request);
+                    // Use the user registered when this client connected, not the one sent with the
+                    // request, so a client can't claim a different identity or role per request.
+                    // This also makes sure events are logged under the real user.
+                    Request trusted = new Request(request.getEventType(), request.getParameters(), user);
+
+                    Response response;
+                    try {
+                        response = server.handleRequest(trusted);
+                    } catch (RuntimeException e) {
+                        System.err.println("Error handling " + trusted.getEventType() + ": " + e);
+                        response = new Response(false, "The server could not complete that request.", null);
+                    }
 
                     // send result back to client as response
                     sendMessage(response);
-               } else {
+                } else {
                     sendMessage(new Response(false, "Unsupported message received.", null));
-               }
+                }
             }
         } catch (EOFException e) {
             // client connection is closed

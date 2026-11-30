@@ -16,19 +16,19 @@ public class MaintenanceTeam {
         return teamID;
     }
 
-    public MaintenanceTeamStatus getStatus() {
+    public synchronized MaintenanceTeamStatus getStatus() {
         return status;
     }
 
-    public void setStatus(MaintenanceTeamStatus status) {
+    public synchronized void setStatus(MaintenanceTeamStatus status) {
         this.status = status;
     }
 
-    public Transport getAssignedTransport() {
+    public synchronized Transport getAssignedTransport() {
         return assignedTransport;
     }
 
-    public void setAssignedTransport(Transport transport) {
+    public synchronized void setAssignedTransport(Transport transport) {
         this.assignedTransport = transport;
     }
 }

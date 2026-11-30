@@ -1,9 +1,9 @@
 package model;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
-public class Transport {
+import java.io.Serializable;
+import java.time.LocalDateTime;
+
+public class Transport implements Serializable {
 
     private final String transportID;
     private TransportState state;
@@ -11,68 +11,72 @@ public class Transport {
     private MaintenanceTeam maintenanceTeam;
     private LocalDateTime scheduledDeparture;
 
-    private final List<Cargo> cargo;
+    private int currentCargo;
     private final int maxCargoCapacity;
-    
 
     public Transport(String transportId, LocalDateTime scheduledDeparture, int maxCargoCapacity) {
         this.transportID = transportId;
         this.scheduledDeparture = scheduledDeparture;
         this.state = TransportState.WAITING;
 
-        this.cargo = new ArrayList<>();
+        this.currentCargo = 0;
         this.maxCargoCapacity = maxCargoCapacity;
     }
 
+    // below fields are final so no lock needed
     public String getTransportID() {
         return transportID;
-    }
-
-    public TransportState getState() {
-        return state;
     }
 
     public int getMaxCargoCapacity() {
         return maxCargoCapacity;
     }
 
-    public void setState(TransportState state) {
+    // below fields can be changed by different client threads so lock is needed
+    public synchronized TransportState getState() {
+        return state;
+    }
+
+    public synchronized void setState(TransportState state) {
         this.state = state;
     }
 
-    public LocalDateTime getScheduledDeparture() {
+    public synchronized LocalDateTime getScheduledDeparture() {
         return scheduledDeparture;
     }
 
-    public void setScheduledDeparture(LocalDateTime scheduledDeparture) {
+    public synchronized void setScheduledDeparture(LocalDateTime scheduledDeparture) {
         this.scheduledDeparture = scheduledDeparture;
     }
 
-    public DockingBay getDockingBay() {
+    public synchronized DockingBay getDockingBay() {
         return dockingBay;
     }
 
-    public void setDockingBay(DockingBay dockingBay) {
+    public synchronized void setDockingBay(DockingBay dockingBay) {
         this.dockingBay = dockingBay;
     }
 
-    public MaintenanceTeam getMaintenanceTeam() {
+    public synchronized MaintenanceTeam getMaintenanceTeam() {
         return maintenanceTeam;
     }
 
-    public void setMaintenanceTeam(MaintenanceTeam maintenanceTeam) {
+    public synchronized void setMaintenanceTeam(MaintenanceTeam maintenanceTeam) {
         this.maintenanceTeam = maintenanceTeam;
     }
 
-    public List<Cargo> getCargo() {
-        return new ArrayList<>(cargo);
+    public synchronized int getCurrentCargo() {
+        return currentCargo;
     }
 
-    public void addCargo(Cargo cargoItem) {
-        cargo.add(cargoItem);
-    }
-
-    public void removeCargo(Cargo cargoItem) {
-        cargo.remove(cargoItem);
+    // Last line of defence: the transport itself refuses an impossible cargo amount,
+    // even if a caller forgot to check. CargoService always checks first, so this
+    // should never actually be triggered.
+    public synchronized void setCurrentCargo(int currentCargo) {
+        if (currentCargo < 0 || currentCargo > maxCargoCapacity) {
+            throw new IllegalArgumentException("Cargo must be between 0 and " + maxCargoCapacity
+                    + " units, but was " + currentCargo + ".");
+        }
+        this.currentCargo = currentCargo;
     }
 }

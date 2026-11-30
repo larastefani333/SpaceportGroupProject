@@ -5,6 +5,7 @@ public enum EventGroup {
     DOCKING_BAYS("Docking Bays"),
     MAINTENANCE("Maintenance"),
     TRANSPORTS("Transports"),
+    EVENT_LOG("Event Log"),
     CONNECTIONS("Connections");
 
     private final String displayName;

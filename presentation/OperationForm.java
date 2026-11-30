@@ -82,13 +82,11 @@ public class OperationForm extends JPanel {
         switch (eventType) {
             case CARGO_LOADED, CARGO_UNLOADED -> {
                 addField(panel, constraints, "Transport ID:", "transportID");
-                addField(panel, constraints, "Cargo ID:", "cargoID");
                 addField(panel, constraints, "Cargo Units:", "cargoUnits");
             }
             case CARGO_TRANSFERRED -> {
                 addField(panel, constraints, "Source Transport ID:", "sourceTransportID");
                 addField(panel, constraints, "Destination Transport ID:", "destinationTransportID");
-                addField(panel, constraints, "Cargo ID:", "cargoID");
                 addField(panel, constraints, "Cargo Units:", "cargoUnits");
             }
             default -> {}

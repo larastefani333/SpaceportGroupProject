@@ -1,16 +1,19 @@
 package service;
 
-import java.util.List;
-import java.util.ArrayList;
-import java.util.Map;
 import communication.Request;
 import communication.Response;
-import model.MaintenanceTeam;
-import model.Transport;
-import model.Administrator;
-import model.MaintenanceTeamStatus;
-import model.TransportState;
+import model.*;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 1) Manages maintenance teams: assigning a team to a docked transport, completing maintenance, and decommissioning teams.
+ * 2) Assigning a team moves the transport from DOCKED to SERVICING; completing maintenance moves it to READY and frees the team. A team services only one transport at a time.
+ * 3) Thread safety: each operation locks only the transport and team it uses, and checks and changes them while holding those locks, so operations on different teams can run in parallel.
+ * 4) Deadlock avoidance: locks are always taken in the same order as the rest of the system, the transport before the team.
+ */
 public class MaintenanceService implements Service {
 
     private final TransportService transportService;
@@ -20,244 +23,308 @@ public class MaintenanceService implements Service {
         this.transportService = transportService;
     }
 
+    /**
+     * Processes maintenance request from a client and returns the result.
+     *
+     * @param request
+     * @return a response with either success message or failure message
+     */
     @Override
     public Response handleRequest(Request request) {
-        // validate request
-        if (request == null || request.getEventType() == null || request.getParameters() == null || request.getUser() == null){
-            return new Response(false, "Invalid maintenance request", null);
-        }
-
         Map<String, Object> params = request.getParameters();
 
-        switch (request.getEventType()) {
-            case MAINTENANCE_ASSIGNED: {
-                // retrieve transport and team ids
-                String transportID = getID(params, "transportID");
-                String teamID = getID(params, "teamID");
-
-                //find transport & team
-                Transport transport = transportService.getTransport(transportID);
-                MaintenanceTeam team = getTeam(teamID);
-
-                if (transport == null){
-                    return new Response(false, "Transport not found", null);
-                }
-
-                if (team == null){
-                    return new Response(false, "Maintenance Team not found", null);
-                }
-
-                //attempt assignment
-                if (assignTeam(transport, team)){
-                    return new Response(true, "Team " + teamID + " assigned to transport " + transportID + ".", null);
-                }
-
-                return new Response(false, "Unable to assign maintenance team", null);
-            }
-
-            case MAINTENANCE_COMPLETED: {
-                //find transport
-                String transportID = getID(params, "transportID");
-                Transport transport = transportService.getTransport(transportID);
-
-                if (transport == null){
-                    return new Response(false, "Transport not found", null);
-                }
-
-                //attempt to complete maintenance
-                if (completeMaintenance(transport)){
-                    return new Response(true, "Maintenance completed for transport " + transportID + ".", null);
-                }
-                return new Response(false, "Unable to complete maintenance", null);
-            }
-
-            case MAINTENANCE_DECOMMISSIONED: {
-                //check admin permissions
+        return switch (request.getEventType()) {
+            case MAINTENANCE_ASSIGNED -> handleAssignTeam(params);
+            case MAINTENANCE_COMPLETED -> handleCompleteMaintenance(params);
+            case MAINTENANCE_DECOMMISSIONED -> {
                 if (!(request.getUser() instanceof Administrator)) {
-                    return new Response(false, "Unauthorised operation", null);
+                    yield new Response(false, "Unauthorised operation: only administrators can decommission teams.", null);
                 }
-                String teamID = getID(params, "teamID");
-
-                //attempt to deactivate team
-                if (deactivateTeam(teamID)){
-                    return new Response(true, "Maintenance team " + teamID + " deactivated", null);
-                }
-
-                return new Response(false, "Unable to deactivate maintenance team", null);
+                yield handleDecommissionTeam(params);
             }
-
-            default:
-                return new Response(false, "Invalid maintenance operation", null);
-        }
+            case MAINTENANCE_TEAMS_VIEWED -> handleViewTeams();
+            default -> new Response(false, "MaintenanceService cannot handle " + request.getEventType() + ".", null);
+        };
     }
 
-    private String getID(Map<String, Object> params, String key){
-        //retrieve and validate id
-        Object value = params.get(key);
-
-        if (!(value instanceof String)){
-            return null;
-        }
-
-        String id = ((String) value).trim();
-
-        if (id.isEmpty()){
-            return null;
-        }
-        return id;
-    }
-
-    public synchronized Boolean assignTeam(Transport transport, MaintenanceTeam team) {
-        // validate assignment
-        if (!validateAssignment(transport, team)) {
+    /**
+     * Creates a new AVAILABLE team with the given ID, provided the ID is present and not already in use.
+     *
+     * @param teamID
+     * @return boolean indicating if operation was successful.
+     */
+    public boolean registerTeam(String teamID) {
+        String id = readId(teamID);
+        if (id == null) {
             return false;
         }
 
-        //link team and transport
-        transport.setMaintenanceTeam(team);
-        team.setAssignedTransport(transport);
-
-        //update statuses
-        transport.setState(TransportState.SERVICING);
-        team.setStatus(MaintenanceTeamStatus.BUSY);
-
+        // Check and add in one locked step, so two teams with the same ID can't both be registered.
+        synchronized (teams) {
+            if (getTeam(id) != null) {
+                return false;
+            }
+            teams.add(new MaintenanceTeam(id));
+        }
         return true;
     }
 
-    public synchronized Boolean completeMaintenance(Transport transport) {
-        // check transport exists and is being serviced
-        if (transport == null || transport.getState() != TransportState.SERVICING) {
+    /**
+     * Adds an existing team, keeping its status (used when loading data), provided its ID is present and not already in use.
+     *
+     * @param team
+     * @return boolean indicating if operation was successful.
+     */
+    public boolean addTeam(MaintenanceTeam team) {
+        if (team == null || readId(team.getTeamID()) == null) {
             return false;
         }
 
-        //get assigned team
-        MaintenanceTeam team = transport.getMaintenanceTeam();
+        synchronized (teams) {
+            if (getTeam(team.getTeamID()) != null) {
+                return false;
+            }
+            teams.add(team);
+        }
+        return true;
+    }
 
-        //check team exists
+    /**
+     * Looks up a maintenance team by its ID (case-insensitive).
+     *
+     * @param teamID
+     * @return team if found, null if not.
+     */
+    public MaintenanceTeam getTeam(String teamID) {
+        String id = readId(teamID);
+        if (id == null) {
+            return null;
+        }
+
+        synchronized (teams) {
+            for (MaintenanceTeam team : teams) {
+                if (team.getTeamID().equalsIgnoreCase(id)) {
+                    return team;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @return a copy of the team list, so callers can loop over it without holding the lock on the team list.
+     */
+    public List<MaintenanceTeam> getTeams() {
+        synchronized (teams) {
+            return new ArrayList<>(teams);
+        }
+    }
+
+    /**
+     * Assigns a team to a transport, provided the transport is DOCKED without a team and the team is AVAILABLE. The transport becomes SERVICING and the team BUSY.
+     *
+     * @param transport
+     * @param team
+     * @return boolean indicating if operation was successful.
+     */
+    public boolean assignTeam(Transport transport, MaintenanceTeam team) {
+        if (transport == null || team == null) {
+            return false;
+        }
+
+        // Lock order: transport, then team. Holding both means two terminals can't assign teams to the same
+        // transport, the same team can't be given to two transports, and it can't be decommissioned part-way through.
+        synchronized (transport) {
+            synchronized (team) {
+                if (!validateAssignment(transport, team)) {
+                    return false;
+                }
+                transport.setMaintenanceTeam(team);
+                team.setAssignedTransport(transport);
+                transport.setState(TransportState.SERVICING);
+                team.setStatus(MaintenanceTeamStatus.BUSY);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Checks that a team can be assigned: the transport is DOCKED with no team, and the team is AVAILABLE with no transport.
+     * Must be called while holding the locks on both the transport and the team.
+     *
+     * @param transport
+     * @param team
+     * @return boolean indicating if assignment can occur.
+     */
+    public boolean validateAssignment(Transport transport, MaintenanceTeam team) {
+        if (transport == null || team == null) {
+            return false;
+        }
+        if (transport.getState() != TransportState.DOCKED || transport.getMaintenanceTeam() != null) {
+            return false;
+        }
+        return team.getStatus() == MaintenanceTeamStatus.AVAILABLE && team.getAssignedTransport() == null;
+    }
+
+    /**
+     * Completes maintenance on a transport, provided it is SERVICING. The transport becomes READY and its team AVAILABLE again.
+     *
+     * @param transport
+     * @return boolean indicating if operation was successful.
+     */
+    public boolean completeMaintenance(Transport transport) {
+        if (transport == null) {
+            return false;
+        }
+
+        // Lock the transport first, then read its team: the team can only be read reliably once the transport is locked.
+        synchronized (transport) {
+            MaintenanceTeam team = transport.getMaintenanceTeam();
+            if (team == null) {
+                return false;
+            }
+            synchronized (team) {
+                if (!validateCompletion(transport, team)) {
+                    return false;
+                }
+                transport.setMaintenanceTeam(null);
+                team.setAssignedTransport(null);
+                transport.setState(TransportState.READY);
+                team.setStatus(MaintenanceTeamStatus.AVAILABLE);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Checks that maintenance can be completed: the transport is SERVICING, the transport and team point at each other, and the team is BUSY.
+     * Must be called while holding the locks on both the transport and the team.
+     *
+     * @param transport
+     * @param team
+     * @return boolean indicating if completion can occur.
+     */
+    public boolean validateCompletion(Transport transport, MaintenanceTeam team) {
+        if (transport == null || team == null) {
+            return false;
+        }
+        if (transport.getState() != TransportState.SERVICING || transport.getMaintenanceTeam() != team) {
+            return false;
+        }
+        return team.getAssignedTransport() == transport && team.getStatus() == MaintenanceTeamStatus.BUSY;
+    }
+
+    /**
+     * Decommissions a team, provided it is AVAILABLE. The team becomes INACTIVE and stays in the system, but can no longer be assigned.
+     *
+     * @param team
+     * @return boolean indicating if operation was successful.
+     */
+    public boolean decommissionTeam(MaintenanceTeam team) {
         if (team == null) {
             return false;
         }
 
-        // check team's registered & assignment valid
-        if (!teams.contains(team) || team.getAssignedTransport() != transport || team.getStatus() != MaintenanceTeamStatus.BUSY) {
-            return false;
-        }
-
-        //remove assignment
-        transport.setMaintenanceTeam(null);
-        team.setAssignedTransport(null);
-
-        //update statuses
-        transport.setState(TransportState.READY);
-        team.setStatus(MaintenanceTeamStatus.AVAILABLE);
-
-        return true;
-    }
-
-    public synchronized Boolean validateAssignment(Transport transport, MaintenanceTeam team) {
-        // check transport & team exist
-        if (transport == null || team == null) {
-            return false;
-        }
-        //check team's registered
-        if (!teams.contains(team)) {
-            return false;
-        }
-
-        //check team's available
-        if (team.getStatus() != MaintenanceTeamStatus.AVAILABLE) {
-            return false;
-        }
-
-        //check if transport is docked
-        if (transport.getState() != TransportState.DOCKED) {
-            return false;
-        }
-
-        //check they aren't already assigned
-        if (transport.getMaintenanceTeam() != null || team.getAssignedTransport() != null) {
-            return false;
-        }
-        return true;
-    }
-
-    public synchronized List<MaintenanceTeam> getTeams() {
-        //return a copy of registered teams
-        return new ArrayList<>(teams);
-    }
-
-    public synchronized MaintenanceTeam getTeam(String teamID) {
-        // find matching maintenance team
-        if (teamID == null){
-            return null;
-        }
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
-                return team;
-            }
-        }
-
-        // team not found
-        return null;
-    }
-
-    public synchronized boolean registerTeam(String teamID) {
-        // validate teamid
-        if (teamID == null || teamID.isBlank()) {
-            return false;
-        }
-
-        //check for duplicate teamid
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
+        // Locking the team means it can't be assigned while it is being decommissioned, or decommissioned while it is being assigned.
+        synchronized (team) {
+            if (team.getStatus() != MaintenanceTeamStatus.AVAILABLE || team.getAssignedTransport() != null) {
                 return false;
             }
+            team.setStatus(MaintenanceTeamStatus.INACTIVE);
         }
-
-        // register team
-        MaintenanceTeam team = new MaintenanceTeam(teamID);
-        teams.add(team);
-
         return true;
-
     }
 
-    public synchronized boolean activateTeam(String teamID) {
-        //find matching team
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
-                //only activate teams that r inactive
-                if (team.getStatus() != MaintenanceTeamStatus.INACTIVE) {
-                    return false;
-                }
-
-                team.setStatus(MaintenanceTeamStatus.AVAILABLE);
-                return true;
-
-            }
+    /**
+     * Finds the transport and team named in the request and assigns the team.
+     *
+     * @param params
+     * @return response indicating whether operation was successful.
+     */
+    private Response handleAssignTeam(Map<String, Object> params) {
+        Transport transport = transportService.getTransport(readId(params.get("transportID")));
+        if (transport == null) {
+            return new Response(false, "Transport not found.", null);
         }
-
-        //team not found
-        return false;
-
+        MaintenanceTeam team = getTeam(readId(params.get("teamID")));
+        if (team == null) {
+            return new Response(false, "Maintenance team not found.", null);
+        }
+        if (assignTeam(transport, team)) {
+            return new Response(true, "Team " + team.getTeamID() + " is now servicing transport "
+                    + transport.getTransportID() + ".", null);
+        }
+        return new Response(false, "Assignment failed. The transport must be DOCKED without a team, and team "
+                + team.getTeamID() + " must be AVAILABLE.", null);
     }
 
-    public synchronized boolean deactivateTeam(String teamID) {
-        //find team
-        for (MaintenanceTeam team : teams) {
-            if (team.getTeamID().equals(teamID)) {
+    /**
+     * Finds the transport named in the request and completes its maintenance.
+     *
+     * @param params
+     * @return response indicating whether operation was successful.
+     */
+    private Response handleCompleteMaintenance(Map<String, Object> params) {
+        Transport transport = transportService.getTransport(readId(params.get("transportID")));
+        if (transport == null) {
+            return new Response(false, "Transport not found.", null);
+        }
+        if (completeMaintenance(transport)) {
+            return new Response(true, "Maintenance complete: transport " + transport.getTransportID()
+                    + " is now READY.", null);
+        }
+        return new Response(false, "Completion failed. The transport must be SERVICING with a team assigned.", null);
+    }
 
-                //deactivate available team -- assuming can only be deactivated only when available
-                if (team.getStatus() != MaintenanceTeamStatus.AVAILABLE) {
-                    return false;
-                }
+    /**
+     * Finds the team named in the request and decommissions it.
+     *
+     * @param params
+     * @return response indicating whether operation was successful.
+     */
+    private Response handleDecommissionTeam(Map<String, Object> params) {
+        MaintenanceTeam team = getTeam(readId(params.get("teamID")));
+        if (team == null) {
+            return new Response(false, "Maintenance team not found.", null);
+        }
+        if (decommissionTeam(team)) {
+            return new Response(true, "Team " + team.getTeamID() + " decommissioned.", null);
+        }
+        return new Response(false, "Team " + team.getTeamID() + " can only be decommissioned when it is AVAILABLE.", null);
+    }
 
-                team.setStatus(MaintenanceTeamStatus.INACTIVE);
+    /**
+     * Builds a table of every team: its ID, status and the transport it is servicing.
+     * Each team is locked while its row is read, so a row is never half-updated. Only the transport's ID is read, which never
+     * changes, so no transport lock is taken while holding a team lock (that would break the lock order).
+     *
+     * @return response containing the table.
+     */
+    private Response handleViewTeams() {
+        String format = "%-9s %-10s %s%n";
+        StringBuilder table = new StringBuilder();
+        table.append(String.format(format, "TEAM", "STATUS", "TRANSPORT"));
 
-                return true;
+        List<MaintenanceTeam> snapshot = getTeams();
+        for (MaintenanceTeam team : snapshot) {
+            synchronized (team) {
+                Transport transport = team.getAssignedTransport();
+                table.append(String.format(format, team.getTeamID(), team.getStatus(),
+                        transport == null ? "-" : transport.getTransportID()));
             }
         }
-        //team doesnt exist
-        return false;
+        return new Response(true, snapshot.size() + " maintenance teams.", table.toString(),
+                RequestType.MAINTENANCE_TEAMS_VIEWED);
+    }
+
+    /**
+     * @param value
+     * @return trimmed id, or null if it was missing or blank.
+     */
+    private String readId(Object value) {
+        if (value == null || value.toString().isBlank()) {
+            return null;
+        }
+        return value.toString().trim();
     }
 }
